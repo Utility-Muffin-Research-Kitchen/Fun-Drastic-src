@@ -30,6 +30,7 @@
 #include <time.h>
 #include <math.h>
 #include <sys/time.h>   /* gettimeofday - pacing valve (drastic clock parity) */
+#include <stddef.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -42,6 +43,10 @@
 
 /* GBK to Unicode, for cheat names - see cheat_name_decode() */
 #include "gbk_table.h"
+
+#ifdef FUN_LCD_MASK
+#include "lcd_grid.h"
+#endif
 
 #define SDCARD_PATH_ENV     "SDCARD_PATH"
 #define SDCARD_DEFAULT      "/mnt/SDCARD"
@@ -142,7 +147,13 @@ static int g_pp_scale_pip   = PP_SCALE_PIP;
 #define AV_EDGE_MARKING   5  // !disable_edge_marking — requires reset
 #define AV_HIRES_3D       6  // hires_3d — requires reset
 #define AV_CURSOR_SPEED   7  // touch-cursor speed multiplier (hook setting)
+#ifdef FUN_LCD_MASK
+#define AV_LCD_FILTER     8  // LCD mask over the game image
+#define AV_LCD_INTENSITY  9
+#define AV_COUNT          10
+#else
 #define AV_COUNT          8
+#endif
 
 #define USR_PLAYER_NAME   0  // firmware.username
 #define USR_LANGUAGE      1  // firmware.language
@@ -165,8 +176,14 @@ static int g_pp_scale_pip   = PP_SCALE_PIP;
 #define EMU_ROM_HACK     12  // ignore_gamecard_limit
 #define EMU_COUNT        13
 
+#ifdef FUN_DUAL_PANEL
+#define LAYOUT_DUAL     5   // a DS screen on each panel
+#define LAYOUT_COUNT    6
+#define LAYOUT_MENU_ITEMS 7
+#else
 #define LAYOUT_COUNT    5
 #define LAYOUT_MENU_ITEMS 6
+#endif
 #define FF_TEMP_SLOT    9   // save slot used during FF speed change (transparent to user)
 #define CHEAT_TEMP_SLOT 8   // save slot used during cheat hot-apply (transparent to user)
 
@@ -350,6 +367,10 @@ static struct {
     int  layout;
     int  pip_corner;
     int  pixel_perfect;
+#ifdef FUN_LCD_MASK
+    int  lcd_filter;
+    int  lcd_intensity;
+#endif
 
     #define MAX_OVERLAY_PACKS 32
     #define OVERLAY_NAME_LEN  64
@@ -908,10 +929,27 @@ static const char *sdcard_path(void) {
     return (p && *p) ? p : SDCARD_DEFAULT;
 }
 
+#ifdef FUN_DUAL_PANEL
+static int dual_event(const SDL_Event *e);
+/* LAYOUT_DUAL needs the second panel. Without it the game starts stacked, and
+   that isn't saved as the player's choice. */
+static int layout_there(int layout);
+static int g_layout_fell_back = 0;
+static void layout_step(int dir) {
+    app.layout = (app.layout + dir + LAYOUT_COUNT) % LAYOUT_COUNT;
+    g_layout_fell_back = 0;
+    if (!layout_there(app.layout))
+        app.layout = (app.layout + dir + LAYOUT_COUNT) % LAYOUT_COUNT;
+}
+#endif
+
 static int           (*real_SDL_Init)(Uint32) = NULL;
 static SDL_Window*   (*real_SDL_CreateWindow)(const char*,int,int,int,int,Uint32) = NULL;
 static int           (*real_SDL_CreateWindowAndRenderer)(int,int,Uint32,SDL_Window**,SDL_Renderer**) = NULL;
 static void          (*real_SDL_SetWindowSize)(SDL_Window*,int,int) = NULL;
+#ifdef FUN_DUAL_PANEL
+static int           (*real_SDL_SetWindowFullscreen)(SDL_Window*,Uint32) = NULL;
+#endif
 static SDL_Renderer* (*real_SDL_CreateRenderer)(SDL_Window*,int,Uint32) = NULL;
 static int           (*real_SDL_RenderClear)(SDL_Renderer*) = NULL;
 static void          (*real_SDL_RenderPresent)(SDL_Renderer*) = NULL;
@@ -1243,6 +1281,9 @@ static void PAD_poll(void) {
     PAD_prev = PAD_curr;
     while (real_SDL_PollEvent(&e)) {
         evlog_event(&e, "pad");
+#ifdef FUN_DUAL_PANEL
+        if (dual_event(&e)) continue;
+#endif
         if (e.type == SDL_JOYBUTTONDOWN) PAD_curr |=  (1u << e.jbutton.button);
         if (e.type == SDL_JOYBUTTONUP)   PAD_curr &= ~(1u << e.jbutton.button);
 #ifdef FUN_KB_INPUT
@@ -1537,6 +1578,12 @@ static void config_init_defaults(void) {
     app.theme            = 0;
     g_theme              = &g_themes[0];
 
+#ifdef FUN_DUAL_PANEL
+    app.layout       = LAYOUT_DUAL;
+#endif
+#ifdef FUN_LCD_MASK
+    app.lcd_intensity = LCD_ORIGINAL;
+#endif
     app.crisp        = 1;
     app.ff_speed      = 0;
     app.pip_corner    = 0;
@@ -1695,7 +1742,10 @@ static void overlay_scan(void) {
 
 static void overlay_filename(char *out, int sz) {
     static const char *layout_keys[LAYOUT_COUNT] = {
-        "pip", "single", "focus", "stacked", "sidebyside"
+        "pip", "single", "focus", "stacked", "sidebyside",
+#ifdef FUN_DUAL_PANEL
+        "dual",
+#endif
     };
     snprintf(out, sz, "%s_%s.png",
              app.pixel_perfect ? "pp" : "aspect",
@@ -1752,6 +1802,9 @@ static void overlay_reload(void) {
 
 static void update_overlay(SDL_Renderer *r) {
     if (!app.overlay_needs_load) return;
+#ifdef FUN_DUAL_PANEL
+    if (app.layout == LAYOUT_DUAL) return;   /* no border to draw one on */
+#endif
     app.overlay_needs_load = 0;
     if (app.overlay_tex) { SDL_DestroyTexture(app.overlay_tex); app.overlay_tex = NULL; }
     /* PNG decode off a slow card can cross the watchdog's hang bar and
@@ -1793,7 +1846,11 @@ static void emu_config_save(void) {
     char path[MAX_PATH]; emu_config_path(path, sizeof(path));
     FILE *f = fopen(path, "w"); if (!f) return;
     fprintf(f, "theme %d\n",          app.theme);
+#ifdef FUN_DUAL_PANEL
+    fprintf(f, "layout %d\n",         g_layout_fell_back ? LAYOUT_DUAL : app.layout);
+#else
     fprintf(f, "layout %d\n",         app.layout);
+#endif
     fprintf(f, "overlay_pack %s\n",   app.overlay_pack_name[0] ? app.overlay_pack_name : "none");
     fprintf(f, "auto_resume %d\n",    app.auto_resume);
     fprintf(f, "pixel_perfect %d\n",  app.pixel_perfect);
@@ -1805,6 +1862,10 @@ static void emu_config_save(void) {
     fprintf(f, "save_slot %d\n",      app.state_slot);
     fprintf(f, "load_slot %d\n",      app.load_slot);
     fprintf(f, "mic_btn %d\n",        app.mic_btn);
+#ifdef FUN_LCD_MASK
+    fprintf(f, "lcd_filter %d\n",     app.lcd_filter);
+    fprintf(f, "lcd_intensity %d\n",  app.lcd_intensity);
+#endif
     fclose_durable(f);
 }
 
@@ -1856,7 +1917,9 @@ static void drastic_cfg_load(void) {
                 }
             }
         }
+#ifndef NDS_NATIVE_FF_OFF
         if (!strcmp(key, "fast_forward"))          app.ff_speed      = val;
+#endif
         if (!strcmp(key, "unzip_roms"))            app.unzip_roms    = val;
         if (!strcmp(key, "backup_use_sav_format")) app.backup_sav    = val;
         if (!strcmp(key, "firmware.language"))     app.fw_language   = val;
@@ -1899,6 +1962,10 @@ static void emu_config_load(void) {
         if (!strcmp(key, "save_slot"))     app.state_slot    = (val >= 0 && val < MAX_SLOTS) ? val : 0;
         if (!strcmp(key, "load_slot"))     app.load_slot     = (val >= 0 && val < MAX_SLOTS) ? val : 0;
         if (!strcmp(key, "mic_btn"))       app.mic_btn       = (val >= -1 && val < 32) ? val : -1;
+#ifdef FUN_LCD_MASK
+        if (!strcmp(key, "lcd_filter"))    app.lcd_filter    = (val >= 0 && val < LCD_FILTERS) ? val : LCD_OFF;
+        if (!strcmp(key, "lcd_intensity")) app.lcd_intensity = (val >= 0 && val < LCD_INTENSITIES) ? val : LCD_ORIGINAL;
+#endif
     }
     fclose(f);
     if (app.layout < 0 || app.layout >= LAYOUT_COUNT) app.layout = 0;
@@ -1994,8 +2061,10 @@ static void drastic_cfg_save_all(void) {
         drastic_cfg_set(cfg, "rtc_custom_time", tmp);
     }
 
+#ifndef NDS_NATIVE_FF_OFF
     snprintf(tmp, sizeof(tmp), "%d", app.ff_speed ? 1 : 0);
     drastic_cfg_set(cfg, "fast_forward", tmp);
+#endif
     snprintf(tmp, sizeof(tmp), "%d", app.unzip_roms);
     drastic_cfg_set(cfg, "unzip_roms", tmp);
     snprintf(tmp, sizeof(tmp), "%d", app.backup_sav);
@@ -2015,8 +2084,15 @@ static void vfb_clear(void) {
     real_SDL_RenderClear(app.renderer);
 }
 
+#ifdef FUN_DUAL_PANEL
+static void top_blank(void);
+#endif
+
 /* present one black frame to the screen (quit blanking, pre-load holds) */
 static void present_black(SDL_Renderer *ren) {
+#ifdef FUN_DUAL_PANEL
+    top_blank();
+#endif
     real_SDL_SetRenderTarget(ren, NULL);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     real_SDL_RenderClear(ren);
@@ -2031,18 +2107,38 @@ static void *drastic_system(void) { return (void *)(uintptr_t)OFF_VAR_SYSTEM; }
 static void *drastic_system(void) { return DRASTIC_VAR(OFF_VAR_SYSTEM); }
 #endif
 
+#ifdef FUN_DUAL_PANEL
+/* A finger on the DS touch screen. `lifting` is a released pen still held for
+   the reads a game needs to see it (PEN_MIN_READS). */
+static struct {
+    int          down, lifting, reads;
+    SDL_TouchID  dev;
+    SDL_FingerID id;
+    uint32_t     x, y;
+} g_pen;
+#endif
+
 /* Touch write into the emulator input_struct. Called from both the
  * PollEvent and present hooks so no internal stage can overwrite it.
  * One trailing clear when the pen lifts. */
 static void nds_touch_enforce(void) {
     static int touch_written = 0;
-    if (!app.cursor_touch_down && !touch_written) return;
+#ifdef FUN_DUAL_PANEL
+    int      pen_down = app.cursor_touch_down || g_pen.down;
+    uint32_t pen_x = g_pen.down ? g_pen.x : (uint32_t)app.cursor_nx;
+    uint32_t pen_y = g_pen.down ? g_pen.y : (uint32_t)app.cursor_ny;
+#else
+#define pen_down app.cursor_touch_down
+#define pen_x    (uint32_t)app.cursor_nx
+#define pen_y    (uint32_t)app.cursor_ny
+#endif
+    if (!pen_down && !touch_written) return;
     void *sys = drastic_system();
     if (!sys) return;
     uint8_t *in = (uint8_t *)sys + NDS_TOUCH_INPUT_OFFSET;
-    if (app.cursor_touch_down) {
-        *(uint32_t *)(in + NDS_IN_TOUCH_X) = (uint32_t)app.cursor_nx;
-        *(uint32_t *)(in + NDS_IN_TOUCH_Y) = (uint32_t)app.cursor_ny;
+    if (pen_down) {
+        *(uint32_t *)(in + NDS_IN_TOUCH_X) = pen_x;
+        *(uint32_t *)(in + NDS_IN_TOUCH_Y) = pen_y;
         *(uint8_t  *)(in + NDS_IN_TOUCH_ST) = 1;
         *(uint8_t  *)(in + NDS_IN_TOUCH_PR) = 1;
         touch_written = 1;
@@ -2051,7 +2147,27 @@ static void nds_touch_enforce(void) {
         *(uint8_t  *)(in + NDS_IN_TOUCH_PR) = 0;
         touch_written = 0;
     }
+#undef pen_down
+#undef pen_x
+#undef pen_y
 }
+
+#ifdef FUN_DUAL_PANEL
+/* Bit 17 of button_status, the pen-down control. Only from the present hook:
+   platform_get_input works on a copy of button_status and writes it back when
+   it returns, so a clear made inside it is lost and the bit stays set. */
+static void nds_pen_bit(void) {
+    static int set = 0;
+    int down = app.cursor_touch_down || g_pen.down;
+    if (!down && !set) return;
+    void *sys = drastic_system();
+    if (!sys) return;
+    uint32_t *btn = (uint32_t *)((uint8_t *)sys + NDS_TOUCH_INPUT_OFFSET + NDS_IN_BTN);
+    if (down) *btn |=  0x00020000u;
+    else      *btn &= ~0x00020000u;
+    set = down;
+}
+#endif
 
 static void drastic_await_save(void) {
     if (!OFF_IS_SAVING) return;   /* ARM32: no busy flag - file wait covers it */
@@ -2146,6 +2262,15 @@ static void drastic_load_state(int slot) {
 }
 
 void ff_apply(void) {
+#ifdef NDS_NATIVE_FF_OFF
+    /* DraStic's own live switch, as update_input flips it: no reset, no
+       scratch state, nothing in drastic.cfg. */
+    uint8_t *ffs = (uint8_t *)drastic_system();
+    if (!ffs) return;
+    if (app.ff_speed) ffs[NDS_NATIVE_FF_SYNC] = 1;
+    *(volatile uint32_t *)(ffs + NDS_NATIVE_FF_OFF) = app.ff_speed ? 1 : 0;
+    return;
+#endif
 
     if (app.drastic_dir[0]) {
         char cfg[MAX_PATH], tmp[4];
@@ -2214,6 +2339,10 @@ static int mic_trigger_held(void) {
 }
 
 static void ff_reset_apply(void) {
+#ifdef NDS_NATIVE_FF_OFF
+    ff_apply();
+    return;
+#endif
     if (app.ff_restore_pending) return;
     /* ARM32: no in-place reset - apply the fast-forward cfg only. */
     if (!OFF_LOAD_NDS || !OFF_RESET_SYSTEM || !OFF_MAIN_LONGJMP) { ff_apply(); return; }
@@ -2410,10 +2539,21 @@ static void compute_layouts(void) {
 
     layout_slots_pp[4][0] = (screen_slot_t){{ (VFB_W-(NDS_W*2+PP_GAP))/2+NDS_W+PP_GAP, (VFB_H-NDS_H)/2, NDS_W, NDS_H }, 255};
     layout_slots_pp[4][1] = (screen_slot_t){{ (VFB_W-(NDS_W*2+PP_GAP))/2,               (VFB_H-NDS_H)/2, NDS_W, NDS_H }, 255};
+
+#ifdef FUN_DUAL_PANEL
+    /* Slot 0 is on the other panel (dual_panel.h), slot 1 fills this one. */
+    layout_slots[LAYOUT_DUAL][0]    = (screen_slot_t){{ 0, 0, 0, 0 }, 0};
+    layout_slots[LAYOUT_DUAL][1]    = layout_slots[1][0];
+    layout_slots_pp[LAYOUT_DUAL][0] = layout_slots[LAYOUT_DUAL][0];
+    layout_slots_pp[LAYOUT_DUAL][1] = layout_slots_pp[1][0];
+#endif
 }
 
 static const char *layout_names[LAYOUT_COUNT] = {
     "PIP CORNER", "SINGLE", "FOCUS", "STACKED", "SIDE BY SIDE",
+#ifdef FUN_DUAL_PANEL
+    "BOTH PANELS",
+#endif
 };
 
 static void get_pip_slots(int swap, int corner, int pp, screen_slot_t out[2]) {
@@ -2463,6 +2603,10 @@ static SDL_Rect cursor_touch_rect(void) {
     const screen_slot_t (*slots)[2] = app.pixel_perfect ? layout_slots_pp : layout_slots;
     return slots[app.layout][ts].rect;
 }
+
+#ifdef FUN_DUAL_PANEL
+#include "dual_panel.h"
+#endif
 
 static void cursor_tex_load(SDL_Renderer *r) {
     if (app.cursor_tex) return;
@@ -3074,6 +3218,9 @@ static void menu_bg(SDL_Renderer *r) {
 
 static void draw_list_row(SDL_Renderer *r, int rx, int iy, int rw, int rh,
                           int sel, int show_sep) {
+#ifdef FUN_DUAL_PANEL
+    tap_row(rx, iy, rw, rh, sel);
+#endif
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     if (sel) {
         fill_rect(r, rx, iy + 2, rw, rh - 4, C_SEL);
@@ -3408,6 +3555,13 @@ static void menu_render_layout(SDL_Renderer *r) {
     }
     SDL_Rect d0 = vfb_to_layprev(sl[0].rect);
     SDL_Rect d1 = vfb_to_layprev(sl[1].rect);
+#ifdef FUN_DUAL_PANEL
+    if (preview_idx == LAYOUT_DUAL) {   /* the two panels, one above the other */
+        SDL_Rect half = { PREV_X + PREV_W / 4, PREV_Y, PREV_W / 2, PREV_H / 2 };
+        d0 = d1 = half;
+        if (app.swap_screens) d0.y += half.h; else d1.y += half.h;
+    }
+#endif
 
     int pip_idx  = (sl[0].rect.w < sl[1].rect.w) ? 0 : 1;
     int fill_idx = 1 - pip_idx;
@@ -3659,6 +3813,10 @@ static void menu_input_layout(int btn) {
             vfb_clear();
             emu_config_save();
         } else {
+#ifdef FUN_DUAL_PANEL
+            if (!layout_there(app.menu_item)) break;
+            g_layout_fell_back = 0;
+#endif
             app.layout = app.menu_item;
             overlay_reload();
             emu_config_save();
@@ -4016,7 +4174,14 @@ static void menu_render_audiovisual(SDL_Renderer *r) {
         "SWAP SCREENS", "IMAGE QUALITY",
         "SCREEN BLEND", "EDGE MARKING", "HI-RES 3D",
         "CURSOR SPEED",
+#ifdef FUN_LCD_MASK
+        "LCD FILTER", "LCD INTENSITY",
+#endif
     };
+#ifdef FUN_LCD_MASK
+    static const char *lcd_names[LCD_FILTERS] = { "OFF", "GRID", "LCD1X", "LCD3X" };
+    static const char *lcd_levels[LCD_INTENSITIES] = { "SOFT", "MEDIUM", "ORIGINAL", "STRONG" };
+#endif
     const char *vals[AV_COUNT] = {
         layout_names[app.layout], overlay_val,
         app.swap_screens ? "ON"    : "OFF",
@@ -4025,12 +4190,18 @@ static void menu_render_audiovisual(SDL_Renderer *r) {
         app.edge_marking ? "ON"    : "OFF",
         app.hires_3d     ? "ON"    : "OFF",
         cursor_speed_names[app.cursor_speed],
+#ifdef FUN_LCD_MASK
+        lcd_names[app.lcd_filter], lcd_levels[app.lcd_intensity],
+#endif
     };
     int is_on[AV_COUNT] = {
         0, (app.overlay_pack_idx > 0),
         app.swap_screens, app.crisp,
         app.screen_blend, app.edge_marking, app.hires_3d,
         (app.cursor_speed != CURSOR_SPEED_DEFAULT),
+#ifdef FUN_LCD_MASK
+        app.lcd_filter != LCD_OFF, app.lcd_filter != LCD_OFF,
+#endif
     };
 
     const int RX = 18, RW = VFB_W - 36, RH = MENU_RH, RY = CONTENT_Y, RPAD = 16;
@@ -4095,7 +4266,11 @@ static void menu_input_audiovisual(int btn) {
         int dir = (btn == JOY_RIGHT) ? 1 : -1;
         switch (app.menu_item) {
         case AV_LAYOUT:
+#ifdef FUN_DUAL_PANEL
+            layout_step(dir);
+#else
             app.layout = (app.layout + dir + LAYOUT_COUNT) % LAYOUT_COUNT;
+#endif
             overlay_reload();
             emu_config_save(); break;
         case AV_SWAP_SCREENS:
@@ -4115,6 +4290,16 @@ static void menu_input_audiovisual(int btn) {
         case AV_CURSOR_SPEED:
             app.cursor_speed = (app.cursor_speed + dir + CURSOR_SPEED_COUNT) % CURSOR_SPEED_COUNT;
             emu_config_save(); break;
+#ifdef FUN_LCD_MASK
+        case AV_LCD_FILTER:
+            app.lcd_filter = (app.lcd_filter + dir + LCD_FILTERS) % LCD_FILTERS;
+            lcd_grid_select(app.lcd_filter, app.lcd_intensity);
+            emu_config_save(); break;
+        case AV_LCD_INTENSITY:
+            app.lcd_intensity = (app.lcd_intensity + dir + LCD_INTENSITIES) % LCD_INTENSITIES;
+            lcd_grid_select(app.lcd_filter, app.lcd_intensity);
+            emu_config_save(); break;
+#endif
         case AV_OVERLAY:
             break;   /* pack is chosen with A; arrows do nothing here */
         }
@@ -4723,6 +4908,12 @@ static void menu_input_user(int btn) {
 static void menu_open(void) {
     if (app.in_menu) return;
     app.cursor_touch_down = 0;   /* pen up - don't hold a touch through the menu */
+#ifdef FUN_DUAL_PANEL
+    pen_drop();
+    nds_touch_enforce();
+    g_tap_pending = 0;
+    tap_rows_reset();
+#endif
     /* PAD edge state is only maintained inside the menu loop; a button
        still down at the last menu close stays latched in PAD_curr and
        eats its own first press next session. Start every session clean. */
@@ -4775,6 +4966,9 @@ static void resolve_real(void) {
     real_SDL_CreateWindow            = dlsym(RTLD_NEXT, "SDL_CreateWindow");
     real_SDL_CreateWindowAndRenderer = dlsym(RTLD_NEXT, "SDL_CreateWindowAndRenderer");
     real_SDL_SetWindowSize           = dlsym(RTLD_NEXT, "SDL_SetWindowSize");
+#ifdef FUN_DUAL_PANEL
+    real_SDL_SetWindowFullscreen     = dlsym(RTLD_NEXT, "SDL_SetWindowFullscreen");
+#endif
     real_SDL_CreateRenderer          = dlsym(RTLD_NEXT, "SDL_CreateRenderer");
     real_SDL_RenderClear             = dlsym(RTLD_NEXT, "SDL_RenderClear");
     real_SDL_RenderPresent           = dlsym(RTLD_NEXT, "SDL_RenderPresent");
@@ -4841,6 +5035,13 @@ static void setup_virtual_fb(SDL_Renderer *r) {
 
 int SDL_Init(Uint32 flags) {
     hook();
+#ifdef FUN_DUAL_PANEL
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+    /* two fullscreen windows: one of them never has focus */
+    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#endif
     return real_SDL_Init(flags);
 }
 
@@ -4854,7 +5055,17 @@ int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained) {
 
 static void detect_display_size(void) {
     SDL_DisplayMode mode;
+#ifdef FUN_DUAL_PANEL
+    dual_probe();
+    if (!g_top.found && app.layout == LAYOUT_DUAL) {
+        app.layout = 3;   /* stacked */
+        g_layout_fell_back = 1;
+    }
+    if (SDL_GetCurrentDisplayMode(g_top.found ? g_top.main_disp : 0, &mode) == 0 &&
+        mode.w > 0 && mode.h > 0) {
+#else
     if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+#endif
         int dw = (mode.w > mode.h) ? mode.w : mode.h;
         int dh = (mode.w > mode.h) ? mode.h : mode.w;
         if (dw >= 320 && dh >= 240) {
@@ -4877,6 +5088,12 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y,
     /* some compositors only grant input focus to fullscreen toplevels */
     flags |= SDL_WINDOW_FULLSCREEN;
 #endif
+#ifdef FUN_DUAL_PANEL
+    app.plat_busy++;
+    top_create_window();
+    app.plat_busy--;
+    if (g_top.found) x = y = SDL_WINDOWPOS_UNDEFINED_DISPLAY(g_top.main_disp);
+#endif
     app.window = real_SDL_CreateWindow(title, x, y, g_vfb_w, g_vfb_h, flags);
     return app.window;
 }
@@ -4884,6 +5101,16 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y,
 void SDL_SetWindowSize(SDL_Window *win, int w, int h) {
     (void)win; (void)w; (void)h;
 }
+
+#ifdef FUN_DUAL_PANEL
+/* DraStic takes its window in and out of fullscreen whenever it sets its own
+   screen up; this one stays on its panel. */
+int SDL_SetWindowFullscreen(SDL_Window *win, Uint32 flags) {
+    hook();
+    if (win == app.window) return 0;
+    return real_SDL_SetWindowFullscreen(win, flags);
+}
+#endif
 
 int SDL_CreateWindowAndRenderer(int w, int h, Uint32 flags,
                                 SDL_Window **ow, SDL_Renderer **or_) {
@@ -4920,6 +5147,13 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *win, int index, Uint32 flags) {
     }
 #endif
     if (app.renderer) setup_virtual_fb(app.renderer);
+#ifdef FUN_LCD_MASK
+    lcd_grid_select(app.lcd_filter, app.lcd_intensity);
+#endif
+#ifdef FUN_DUAL_PANEL
+    if (app.renderer) top_start();
+    SDL_ShowCursor(SDL_DISABLE);
+#endif
     return app.renderer;
 }
 
@@ -4942,6 +5176,9 @@ static int g_vfb_frame_cleared = 0;
 int SDL_RenderCopy(SDL_Renderer *ren, SDL_Texture *tex,
                    const SDL_Rect *src, const SDL_Rect *dst) {
     if (app.in_menu) return 0;
+#ifdef FUN_DUAL_PANEL
+    dual_refresh_screens();
+#endif
     real_SDL_SetRenderTarget(ren, app.virtual_fb);
 
     if (tex == app.screens[0] || tex == app.screens[1]) {
@@ -4977,7 +5214,14 @@ int SDL_RenderCopy(SDL_Renderer *ren, SDL_Texture *tex,
             return 0;
         }
 
+#ifdef FUN_LCD_MASK
+        if (lcd_grid_is_enabled() && fn_SetTextureScaleMode)
+            fn_SetTextureScaleMode(tex, 0);
+#endif
         int rc = real_SDL_RenderCopy(ren, tex, NULL, &s->rect);
+#ifdef FUN_LCD_MASK
+        if (rc == 0) draw_lcd_grid(ren, &s->rect, which, real_SDL_RenderCopy);
+#endif
         if (app.pip_deferred_tex) {
             if (app.layout == 0) {
                 SDL_SetTextureAlphaMod(app.pip_deferred_tex, app.pip_deferred_alpha);
@@ -5074,6 +5318,9 @@ static void nds_pacing_valve(void) {
 #endif /* NDS_PACING_VALVE */
 
 void SDL_RenderPresent(SDL_Renderer *ren) {
+#ifdef FUN_DUAL_PANEL
+    uint32_t prof_t0 = prof_on() ? top_now_us() : 0;
+#endif
 #ifdef NDS_PACING_VALVE
     nds_pacing_valve();
 #endif
@@ -5301,6 +5548,9 @@ void SDL_RenderPresent(SDL_Renderer *ren) {
     /* end-of-frame touch write - paired with the PollEvent-side call so
      * no internal drastic stage can stomp the pen unnoticed */
     nds_touch_enforce();
+#ifdef FUN_DUAL_PANEL
+    nds_pen_bit();
+#endif
 
     if (app.ff_speed > 0 && !app.ff_restore_pending) {
         real_SDL_SetRenderTarget(ren, app.virtual_fb);
@@ -5326,6 +5576,15 @@ void SDL_RenderPresent(SDL_Renderer *ren) {
 
     update_overlay(ren);
 
+#ifdef FUN_DUAL_PANEL
+    uint32_t prof_sub = 0;
+    if (g_top.threaded) {   /* hand it over first: both panels draw at once */
+        uint32_t t = prof_on() ? top_now_us() : 0;
+        top_submit();
+        if (t) prof_sub = top_now_us() - t;
+    }
+#endif
+
     real_SDL_SetRenderTarget(ren, NULL);
     real_SDL_RenderClear(ren);
     real_SDL_RenderCopyEx(ren, app.virtual_fb, NULL, &ROT_DST,
@@ -5337,8 +5596,23 @@ void SDL_RenderPresent(SDL_Renderer *ren) {
 
     real_SDL_RenderPresent(ren);
     g_vfb_frame_cleared = 0;   /* next game frame clears the vfb once */
+#ifdef FUN_DUAL_PANEL
+    if (!g_top.threaded) {
+        uint32_t t = prof_on() ? top_now_us() : 0;
+        top_submit();
+        if (t) prof_sub = top_now_us() - t;
+    }
+#endif
 
     real_SDL_SetRenderTarget(ren, app.virtual_fb);
+#ifdef FUN_DUAL_PANEL
+    if (prof_t0) {
+        g_prof.presents++;
+        g_prof.present_us += top_now_us() - prof_t0;
+        g_prof.submit_us  += prof_sub;
+        prof_report();
+    }
+#endif
 }
 
 SDL_Texture *SDL_CreateTexture(SDL_Renderer *ren, Uint32 fmt,
@@ -5401,6 +5675,7 @@ uint32_t SDL_GetTicks(void) {
 
 int SDL_PollEvent(SDL_Event *event) {
 
+#ifndef NDS_NATIVE_FF_OFF
     if (!app.in_menu) {
         void *sys = drastic_system();
         if (sys) {
@@ -5411,7 +5686,11 @@ int SDL_PollEvent(SDL_Event *event) {
                 *bs &= ~NDS_KEY_BIT_FAST;
         }
     }
+#endif
     nds_touch_enforce();
+#ifdef FUN_DUAL_PANEL
+    bench_enforce();
+#endif
 #ifdef NDS_EVDEV_PAD
     nds_evpad_update();   /* raw-evdev pad -> menu + DraStic button_status */
     /* no SDL axis events on this image: drive the touch cursor from the evdev
@@ -5456,6 +5735,10 @@ repoll:
     if (!result && !app.in_menu) result = nds_evpad_next_event(event);
 #endif
     if (result) evlog_event(event, "main");
+#ifdef FUN_DUAL_PANEL
+    if (result && dual_event(event)) goto repoll;
+    if (!result) { pen_read(); prof_frame(); }
+#endif
 
     if (result && event->type == SDL_JOYBUTTONDOWN)
         app.joy_held |=  (1u << event->jbutton.button);
@@ -5625,9 +5908,19 @@ repoll:
                 }
             }
 
+#ifdef FUN_DUAL_PANEL
+            {
+                int tap = tap_button(menu_nav_dispatch, g_osk.active ||
+                                     app.emu_clock_editing || app.emu_bday_editing);
+                if (tap >= 0) menu_nav_dispatch(tap);
+            }
+#endif
             if (!app.in_menu) break;
             if (app.quitting) break;
 
+#ifdef FUN_DUAL_PANEL
+            tap_rows_reset();
+#endif
             real_SDL_SetRenderTarget(app.renderer, app.virtual_fb);
             switch (app.view) {
             case VIEW_MAIN:      menu_render_main(app.renderer);      break;
@@ -5749,13 +6042,21 @@ repoll:
                 emu_config_save();
                 break;
             case SC_NEXT_LAYOUT:
+#ifdef FUN_DUAL_PANEL
+                layout_step(1);
+#else
                 app.layout = (app.layout + 1) % LAYOUT_COUNT;
+#endif
                 overlay_reload();
                 emu_config_save();
                 vfb_clear();
                 break;
             case SC_PREV_LAYOUT:
+#ifdef FUN_DUAL_PANEL
+                layout_step(-1);
+#else
                 app.layout = (app.layout - 1 + LAYOUT_COUNT) % LAYOUT_COUNT;
+#endif
                 overlay_reload();
                 emu_config_save();
                 vfb_clear();
@@ -5883,6 +6184,9 @@ static void *boot_watchdog(void *arg) {
 
 static int hook_main(int argc, char **argv, char **envp) {
     hook();
+#ifdef FUN_LCD_MASK
+    lcd_grid_init(DS_W, DS_H);
+#endif
     /* Data home: the binary's own directory by default; ports whose
        binary sits in bin/ export FUN_DRASTIC_DIR to name it explicitly. */
     const char *fdir = getenv("FUN_DRASTIC_DIR");
@@ -5938,6 +6242,9 @@ static void sdl_teardown(void) {
 
     if (real_SDL_PauseAudio) real_SDL_PauseAudio(1);
     if (real_SDL_CloseAudio) real_SDL_CloseAudio();
+#ifdef FUN_DUAL_PANEL
+    top_teardown();
+#endif
 
     if (app.overlay_tex && real_SDL_DestroyTexture) { real_SDL_DestroyTexture(app.overlay_tex); app.overlay_tex = NULL; }
     if (app.virtual_fb  && real_SDL_DestroyTexture) { real_SDL_DestroyTexture(app.virtual_fb);  app.virtual_fb  = NULL; }

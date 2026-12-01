@@ -20,9 +20,15 @@ else
     CC="aarch64-linux-gnu-gcc -O2 -march=armv8-a -mcpu=cortex-a53 -fPIC -shared"
 fi
 
+# Extra sources a target's header asks for.
+SRCS="$here/src/funhook.c"
+if grep -q '^#define FUN_LCD_MASK' "$hdr"; then
+    for f in lcd_grid lcd_grid_mask lcd1x lcd3x; do SRCS="$SRCS $here/src/$f.c"; done
+fi
+
 mkdir -p "$here/build/$target"
 # shellcheck disable=SC2086
 $CC -include "$hdr" $WARN $INC \
-    "$here/src/funhook.c" -o "$here/build/$target/libfundrastic.so" \
+    $SRCS -o "$here/build/$target/libfundrastic.so" \
     -ldl -lpthread -lm
 echo "Built: build/$target/libfundrastic.so"
