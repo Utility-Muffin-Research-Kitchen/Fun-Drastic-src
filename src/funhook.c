@@ -1303,6 +1303,30 @@ static void apply_scale_mode(SDL_Texture *t) {
         fn_SetTextureScaleMode(t, app.crisp ? 0 : 1);
 }
 
+/* Draw a DS screen see-through, for the PIP. Not with SDL_BLENDMODE_BLEND:
+   with hires_3d DraStic sets alpha in only one pixel of four, so most of the
+   screen would vanish. Darken what is below and add the screen to it, both by
+   `alpha`: the texture's own alpha never counts. */
+static int draw_screen_alpha(SDL_Renderer *r, SDL_Texture *t,
+                             const SDL_Rect *dst, uint8_t alpha) {
+    SDL_BlendMode add = SDL_ComposeCustomBlendMode(
+        SDL_BLENDFACTOR_ONE,  SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD,
+        SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    if (SDL_SetTextureBlendMode(t, add) == 0) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, alpha);
+        SDL_RenderFillRect(r, dst);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_SetTextureColorMod(t, alpha, alpha, alpha);
+    } else {   /* a renderer without custom modes: opaque, not missing */
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+    }
+    int rc = real_SDL_RenderCopy(r, t, NULL, dst);
+    SDL_SetTextureColorMod(t, 255, 255, 255);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+    return rc;
+}
+
 static const char *btn_name(int b) {
     if (b == TRIG_L2_BIT) return "L2";
     if (b == TRIG_R2_BIT) return "R2";
@@ -3421,11 +3445,8 @@ static void menu_render_layout(SDL_Renderer *r) {
         int i = (pass == 0) ? fill_idx : pip_idx;
         if (dr[i]->w <= 0 || dr[i]->h <= 0) continue;
         if (tx[i]) {
-            SDL_SetTextureAlphaMod(tx[i], al[i]);
-            SDL_SetTextureBlendMode(tx[i], al[i] < 255 ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
-            real_SDL_RenderCopy(r, tx[i], NULL, dr[i]);
-            SDL_SetTextureAlphaMod(tx[i], 255);
-            SDL_SetTextureBlendMode(tx[i], SDL_BLENDMODE_NONE);
+            if (al[i] < 255) draw_screen_alpha(r, tx[i], dr[i], al[i]);
+            else             real_SDL_RenderCopy(r, tx[i], NULL, dr[i]);
         } else {
             SDL_SetRenderDrawBlendMode(r, al[i] < 255 ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
             SDL_SetRenderDrawColor(r, ph[i].r, ph[i].g, ph[i].b, al[i]);
@@ -4980,11 +5001,8 @@ int SDL_RenderCopy(SDL_Renderer *ren, SDL_Texture *tex,
         int rc = real_SDL_RenderCopy(ren, tex, NULL, &s->rect);
         if (app.pip_deferred_tex) {
             if (app.layout == 0) {
-                SDL_SetTextureAlphaMod(app.pip_deferred_tex, app.pip_deferred_alpha);
-                SDL_SetTextureBlendMode(app.pip_deferred_tex, SDL_BLENDMODE_BLEND);
-                real_SDL_RenderCopy(ren, app.pip_deferred_tex, NULL, &app.pip_deferred_rect);
-                SDL_SetTextureAlphaMod(app.pip_deferred_tex, 255);
-                SDL_SetTextureBlendMode(app.pip_deferred_tex, SDL_BLENDMODE_NONE);
+                draw_screen_alpha(ren, app.pip_deferred_tex, &app.pip_deferred_rect,
+                                  app.pip_deferred_alpha);
             }
             app.pip_deferred_tex = NULL;
         }
@@ -5358,6 +5376,7 @@ SDL_Texture *SDL_CreateTexture(SDL_Renderer *ren, Uint32 fmt,
 void SDL_DestroyTexture(SDL_Texture *tex) {
     if (tex == app.screens[0])      app.screens[0] = NULL;
     else if (tex == app.screens[1]) app.screens[1] = NULL;
+    if (tex == app.pip_deferred_tex) app.pip_deferred_tex = NULL;
     real_SDL_DestroyTexture(tex);
 }
 
