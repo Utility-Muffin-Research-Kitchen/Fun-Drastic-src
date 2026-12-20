@@ -28,6 +28,10 @@ people's, and it is what makes Fun Drastic possible.
   default menu uses Fun Drastic's own built-in bitmap font; this font is used
   only for languages the bitmap font can't draw.
 
+## Translations
+
+- **Korean** (`ko_KR`) — **cumasterns-cpu**.
+
 ## Data
 
 - **usrcheat.dat** — community-maintained DS cheat database, assembled over
