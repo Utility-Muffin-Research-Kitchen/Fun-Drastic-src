@@ -45,6 +45,7 @@ Fixes made here should go back to tenlevels so his own tree carries them too.
 | #5 | Draw an unselected cheat's name in the theme's dim color whether or not the cheat is on — enabled names used the text color, which on the Leaf theme is the dark pill text on an equally dark background, so they vanished; the accent `< ON >` still marks enabled cheats |
 | #8 | Register DraStic's 512x384 screen textures too — with `hires_3d` on, layouts and the screen swap lost the top screen (by dapass5); the PIP screen no longer depends on the texture's alpha, which DraStic leaves at 0 in three pixels of four at that size |
 | #9 | Add the Korean menu translation, `shared/language/ko_KR.txt` (by cumasterns-cpu) |
+| #12 | Start DraStic's four helper threads only once the locks they wait on exist (`src/superdrastic/helper_door.h`, from SuperDrastic, MIT) — now and then a helper was quicker than its creator, and the game showed no frame. 64-bit DraStic r2.5.2.2 only, checked by its build id |
 
 ## Licensing
 

@@ -1298,6 +1298,50 @@ static uintptr_t find_exe_base(void) {
     return base;
 }
 
+#ifndef DRASTIC_ARM32
+/* The aarch64 drastic64 r2.5.2.2 that the offsets here are for, by the build id
+   its linker gave it. Code that replaces or counts on DraStic's own asks this
+   first, and stays out of any other build. */
+static int _match_exe(struct dl_phdr_info *i, size_t s, void *out) {
+    static const uint8_t id[20] = {
+        0x7a, 0x5e, 0x0e, 0x5f, 0xc6, 0xe5, 0x2e, 0x6e, 0x8f, 0x54,
+        0x99, 0xc3, 0xd4, 0xd6, 0x67, 0xef, 0x51, 0xdb, 0x07, 0x48,
+    };
+    (void)s;
+    if (i->dlpi_name && i->dlpi_name[0]) return 0;
+    for (int n = 0; n < i->dlpi_phnum; n++) {
+        const ElfW(Phdr) *ph = &i->dlpi_phdr[n];
+        if (ph->p_type != PT_NOTE) continue;
+        const uint8_t *p = (const uint8_t *)(i->dlpi_addr + ph->p_vaddr);
+        const uint8_t *end = p + ph->p_memsz;
+        while (end - p >= (ptrdiff_t)sizeof(ElfW(Nhdr))) {
+            const ElfW(Nhdr) *h = (const ElfW(Nhdr) *)p;
+            const uint8_t *name = p + sizeof(*h);
+            const uint8_t *desc = name + ((h->n_namesz + 3u) & ~3u);
+            if (h->n_namesz > (size_t)(end - name) || desc > end ||
+                h->n_descsz > (size_t)(end - desc))
+                break;
+            if (h->n_type == NT_GNU_BUILD_ID && h->n_namesz == 4 &&
+                memcmp(name, "GNU", 4) == 0)
+                *(int *)out = h->n_descsz == sizeof(id) && memcmp(desc, id, sizeof(id)) == 0;
+            p = desc + ((h->n_descsz + 3u) & ~3u);
+        }
+    }
+    return 1;
+}
+static int drastic_is_known(void) {
+    static int known = -1;
+    if (known < 0) {
+        int k = 0;
+        dl_iterate_phdr(_match_exe, &k);
+        known = k;
+    }
+    return known;
+}
+
+#include "superdrastic/helper_door.h"
+#endif
+
 static void apply_scale_mode(SDL_Texture *t) {
     if (fn_SetTextureScaleMode && t)
         fn_SetTextureScaleMode(t, app.crisp ? 0 : 1);
