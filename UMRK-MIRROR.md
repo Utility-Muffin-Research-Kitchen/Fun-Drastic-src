@@ -45,6 +45,7 @@ Fixes made here should go back to tenlevels so his own tree carries them too.
 | #5 | Draw an unselected cheat's name in the theme's dim color whether or not the cheat is on — enabled names used the text color, which on the Leaf theme is the dark pill text on an equally dark background, so they vanished; the accent `< ON >` still marks enabled cheats |
 | #8 | Register DraStic's 512x384 screen textures too — with `hires_3d` on, layouts and the screen swap lost the top screen (by dapass5); the PIP screen no longer depends on the texture's alpha, which DraStic leaves at 0 in three pixels of four at that size |
 | #9 | Add the Korean menu translation, `shared/language/ko_KR.txt` (by cumasterns-cpu) |
+| #11 | Add a hook for two panels (`rgdsplus`): a DS screen on each, the touchscreen as the DS pen, LCD masks. All of it is behind `FUN_DUAL_PANEL`, `FUN_LCD_MASK` and `NDS_NATIVE_FF_OFF`, so the other platforms' builds don't change. Touch, live fast-forward and the masks are from lincolnpomper's drastic-ui-plus (#7) |
 
 ## Licensing
 
