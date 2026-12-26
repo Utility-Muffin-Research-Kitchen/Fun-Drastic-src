@@ -284,6 +284,13 @@ static float g_cur_max_yp = CURSOR_RANGE_FLOOR, g_cur_max_yn = CURSOR_RANGE_FLOO
 #define NDS_SPU_STRUCT_OFF 0x15c7000   /* SPU struct = nds + this (arg + 0x40000) */
 #define SPU_MIC_ACTIVE     0xd40       /* active flag, 0 or 1 */
 #define SPU_MIC_WAV        0xd30       /* loaded WAV data ptr, 0 = none */
+/* Where the recording is: ((clock - start) * 1024 * step) >> 32, in samples
+   (spu_get_microphone_sample, 0x6c7a0). Past the last one a game gets silence. */
+#define SPU_MIC_START      0xd10       /* u64: clock at the button press */
+#define SPU_MIC_STEP       0xd28       /* u32: 0 until a game asks for a sample */
+#define SPU_MIC_RATE       0xd38       /* u32: samples a second */
+#define SPU_MIC_LEN        0xd3c       /* u32: samples in the recording */
+#define SPU_CLOCK_PTR      0xcf0       /* -> struct with the u64 clock at +8 */
 
 #ifdef DRASTIC_ARM32
 /* The armhf DraStic needs audio_capture_flush neutralised with an in-place
@@ -2191,6 +2198,20 @@ static void mic_apply(void) {
     drastic_cfg_set(cfg, "controls_a[CONTROL_INDEX_FAKE_MICROPHONE]", "65535");
 }
 
+/* True when the recording ends within two frames. DraStic plays it once per
+   press, and a gap of one frame already ends the blowing for a game. */
+static int mic_wav_ending(const uint8_t *spu) {
+    const uint8_t *clk = *(uint8_t *const *)(spu + SPU_CLOCK_PTR);
+    uint32_t step = *(const uint32_t *)(spu + SPU_MIC_STEP);
+    uint32_t len  = *(const uint32_t *)(spu + SPU_MIC_LEN);
+    uint32_t lead = *(const uint32_t *)(spu + SPU_MIC_RATE) / 30;
+    if (!clk || !step || !len) return 0;
+    if (lead > len / 4) lead = len / 4;               /* a very short recording */
+    uint64_t ran = *(const uint64_t *)(clk + 8) - *(const uint64_t *)(spu + SPU_MIC_START);
+    if ((int64_t)ran < 0) return 1;                   /* a loaded state set the clock back */
+    return ((ran * 1024) >> 16) * step >> 16 >= len - lead;
+}
+
 /* Direct fake-mic drive. Calls DraStic's own spu_fake_microphone_start/stop
    with the base its update_input uses: nds + 0x1587000, where nds sits just
    past the input struct the touch code writes (proven base). Sanity-gated -
@@ -2212,7 +2233,8 @@ static void mic_inject(int on) {
     if (!*(void **)(spu + SPU_MIC_WAV)) return;   /* WAV not loaded yet - wait quietly */
     void *arg = (uint8_t *)nds + NDS_SPU_ARG_OFF;
     if (on) {
-        if (cur != 1) ((void (*)(void *))(app.base + OFF_SPU_FAKE_MIC_START))(arg);
+        if (cur != 1 || mic_wav_ending(spu))
+            ((void (*)(void *))(app.base + OFF_SPU_FAKE_MIC_START))(arg);
         else if (flag == 0) spu[SPU_MIC_ACTIVE] = 1;   /* re-assert if DraStic cleared it */
     } else if (cur != 0) {
         ((void (*)(void *))(app.base + OFF_SPU_FAKE_MIC_STOP))(arg);
