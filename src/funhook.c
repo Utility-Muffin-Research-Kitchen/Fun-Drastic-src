@@ -5891,6 +5891,10 @@ int __sprintf_chk(char *s, int flag, size_t slen, const char *fmt, ...) {
 static drastic_main_t drastic_real_main = NULL;
 static char **g_argv = NULL;
 
+/* Runs DraStic again when a start hangs. Only a start: later on, two seconds
+   without a frame also happen when the launcher suspends the sound before it
+   puts the device to sleep, and a restart would throw the running game away. */
+#define BOOT_MS 10000
 static void *boot_watchdog(void *arg) {
     (void)arg;
     real_SDL_Delay(500);
@@ -5903,6 +5907,7 @@ static void *boot_watchdog(void *arg) {
         uint32_t last = app.last_render_ticks;
         int hung = (last == 0) ? ((now - app.launch_time) > 2000)
                                : ((now - last) > 2000);
+        if (!hung && now - app.launch_time > BOOT_MS) return NULL;
         if (!hung) continue;
         static int retried = 0;
         if (!retried) {
