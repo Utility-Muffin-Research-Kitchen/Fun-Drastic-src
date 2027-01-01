@@ -6366,6 +6366,9 @@ static void sdl_teardown(void) {
 __attribute__((noreturn)) void exit(int status) {
     hook();
     sdl_teardown();
+    /* DraStic packs and writes a state on a thread of its own, and quits
+       without waiting for it: the state would be lost. */
+    drastic_await_save();
     real_exit(status);
     __builtin_unreachable();
 }
