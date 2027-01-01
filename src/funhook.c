@@ -2249,14 +2249,8 @@ static void *drastic_system(void) { return DRASTIC_VAR(OFF_VAR_SYSTEM); }
 #endif
 
 #ifdef FUN_DUAL_PANEL
-/* A finger on the DS touch screen. `lifting` is a released pen still held for
-   the reads a game needs to see it (PEN_MIN_READS). */
-static struct {
-    int          down, lifting, reads;
-    SDL_TouchID  dev;
-    SDL_FingerID id;
-    uint32_t     x, y;
-} g_pen;
+#include "pen.h"
+static pen_t g_pen = { .reads = PEN_UP_READS };   /* a finger on the DS touch screen */
 #endif
 
 /* Touch write into the emulator input_struct. Called from both the
@@ -2277,8 +2271,8 @@ static void nds_touch_enforce(void) {
         *(uint32_t *)(in + NDS_IN_TOUCH_Y) = (uint32_t)app.cursor_ny;
 #ifdef FUN_DUAL_PANEL
         if (g_pen.down) {
-            *(uint32_t *)(in + NDS_IN_TOUCH_X) = g_pen.x;
-            *(uint32_t *)(in + NDS_IN_TOUCH_Y) = g_pen.y;
+            *(uint32_t *)(in + NDS_IN_TOUCH_X) = g_pen.now.x;
+            *(uint32_t *)(in + NDS_IN_TOUCH_Y) = g_pen.now.y;
         }
 #endif
         *(uint8_t  *)(in + NDS_IN_TOUCH_ST) = 1;
@@ -5054,7 +5048,7 @@ static void menu_open(void) {
     if (app.in_menu) return;
     app.cursor_touch_down = 0;   /* pen up - don't hold a touch through the menu */
 #ifdef FUN_DUAL_PANEL
-    pen_drop();
+    pen_reset(&g_pen);
     nds_touch_enforce();
     g_tap_pending = 0;
     tap_rows_reset();
@@ -5850,7 +5844,7 @@ repoll:
     if (result) evlog_event(event, "main");
 #ifdef FUN_DUAL_PANEL
     if (result && dual_event(event)) goto repoll;
-    if (!result) pen_read();
+    if (!result) pen_frame();
 #endif
 
     if (result && event->type == SDL_JOYBUTTONDOWN)
