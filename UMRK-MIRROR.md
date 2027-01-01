@@ -47,6 +47,7 @@ Fixes made here should go back to tenlevels so his own tree carries them too.
 | #9 | Add the Korean menu translation, `shared/language/ko_KR.txt` (by cumasterns-cpu) |
 | #11 | Add a hook for two panels (`rgdsplus`): a DS screen on each, the touchscreen as the DS pen, LCD masks. All of it is behind `FUN_DUAL_PANEL`, `FUN_LCD_MASK` and `NDS_NATIVE_FF_OFF`, so the other platforms' builds don't change. Touch, live fast-forward and the masks are from lincolnpomper's drastic-ui-plus (#7) |
 | #13 | Let the boot watchdog end once a start has been drawing for 10 seconds — it ran DraStic again after any two seconds without a frame, and Leaf's way into sleep takes longer than that, so every sleep in a game started the game over |
+| #15 | Quit when asked to while the menu is open — the menu's own event loop dropped `SDL_QUIT`, so a SIGTERM did nothing until the menu was closed. Not on h700, which reads its pad without SDL's events |
 | #14 | Make the microphone button count as blowing — games want a sound that just clips the microphone, and the recording was too quiet for that, so `shared/microphone/microphone.wav` is now noise written by `tools/gen_microphone_wav.py`; the hook starts it over while the button is held, where DraStic went silent after 3 seconds |
 | #12 | Start DraStic's four helper threads only once the locks they wait on exist (`src/superdrastic/helper_door.h`, from SuperDrastic, MIT) — now and then a helper was quicker than its creator, and the game showed no frame. 64-bit DraStic r2.5.2.2 only, checked by its build id |
 

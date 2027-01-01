@@ -1292,6 +1292,10 @@ static int nds_evpad_next_event(SDL_Event *e) {
 }
 #endif /* NDS_EVDEV_PAD */
 
+/* A SIGTERM, or the compositor closing the window, while the menu is open. The
+   menu's loops end on it, and DraStic then gets it as it does in a game. */
+static int g_quit_asked = 0;
+
 static void PAD_poll(void) {
 #ifdef NDS_EVDEV_PAD
     /* no SDL joystick on this image: read the pad directly */
@@ -1310,6 +1314,7 @@ static void PAD_poll(void) {
 #endif
         if (e.type == SDL_JOYBUTTONDOWN) PAD_curr |=  (1u << e.jbutton.button);
         if (e.type == SDL_JOYBUTTONUP)   PAD_curr &= ~(1u << e.jbutton.button);
+        if (e.type == SDL_QUIT)          g_quit_asked = 1;
 #ifdef FUN_KB_INPUT
         if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat) {
             int kb = kb_to_btn((int)e.key.keysym.sym);
@@ -4014,30 +4019,29 @@ static void menu_render_shortcuts(SDL_Renderer *r) {
 }
 
 /* Modal button capture: render `render` each frame until a button other than
-   MENU is pressed, then return it. *mod, if given, records whether MENU was
-   held at the moment of the press (used by shortcuts as a chord modifier). */
-static int capture_button(void (*render)(SDL_Renderer *), int *mod) {
-    int bound = 0, btn = -1;
+   MENU is pressed, then store it in *btn. *mod, if given, gets whether MENU was
+   held at the moment of the press (used by shortcuts as a chord modifier).
+   Both stay as they are when DraStic is asked to quit first. */
+static void capture_button(void (*render)(SDL_Renderer *), int *btn, int *mod) {
+    int bound = 0;
     while (!bound) {
         PAD_poll();
+        if (g_quit_asked) break;
         for (int b = 0; b < 32; b++) {
             if (!PAD_justPressed(b)) continue;
             if (b == JOY_MENU) continue;
             if (mod) *mod = PAD_isPressed(JOY_MENU) ? 1 : 0;
-            btn = b; bound = 1; break;
+            *btn = b; bound = 1; break;
         }
         render(app.renderer);
         present_vfb();
         if (!bound) real_SDL_Delay(16);
     }
-    return btn;
 }
 
 static void bind_shortcut(int sc_idx) {
     app.sc_binding = sc_idx;
-    int mod = 0;
-    app.sc_btn[sc_idx] = capture_button(menu_render_shortcuts, &mod);
-    app.sc_mod[sc_idx] = mod;
+    capture_button(menu_render_shortcuts, &app.sc_btn[sc_idx], &app.sc_mod[sc_idx]);
     app.sc_binding = -1;
     sc_config_save();
 }
@@ -4113,7 +4117,7 @@ static void menu_render_controls(SDL_Renderer *r) {
 
 static void bind_control(int ci_idx) {
     app.ctrl_binding = ci_idx;
-    app.ctrl_map[ci_idx] = capture_button(menu_render_controls, NULL);
+    capture_button(menu_render_controls, &app.ctrl_map[ci_idx], NULL);
     app.ctrl_binding = -1;
     ctrl_config_save();
 }
@@ -4121,7 +4125,7 @@ static void bind_control(int ci_idx) {
 /* Bind the fake-mic trigger; the pressed button is saved to the emu config. */
 static void bind_mic(void) {
     app.ctrl_binding = CTRL_MIC;
-    app.mic_btn = capture_button(menu_render_controls, NULL);
+    capture_button(menu_render_controls, &app.mic_btn, NULL);
     app.ctrl_binding = -1;
     emu_config_save();
     mic_apply();
@@ -5966,6 +5970,7 @@ repoll:
     if (app.in_menu) {
         while (app.in_menu) {
             PAD_poll();
+            if (g_quit_asked) { menu_close(); break; }
 
             /* JOY_MENU is intentionally ignored while the menu is open */
 
@@ -6055,6 +6060,11 @@ repoll:
 
         real_SDL_SetRenderTarget(app.renderer, app.virtual_fb);
         SDL_memset(event, 0, sizeof(*event));
+        if (g_quit_asked) {
+            g_quit_asked = 0;
+            event->type = SDL_QUIT;
+            return 1;
+        }
         return 0;
     }
 
