@@ -12,9 +12,16 @@
 # compile, so a single cross-built SDL2 header tree serves both the aarch64 and
 # the armhf lane; the video/audio backends are irrelevant and left off.
 
-FROM debian:bullseye
+# Debian 11 is out of support, and packages it still lists are being deleted
+# from deb.debian.org. So the base image is pinned, and apt reads the snapshot
+# that image was made from: its sources.list names it in comments. A snapshot's
+# Release file is past its Valid-Until by design; apt still checks signatures.
+FROM debian:bullseye-20260824@sha256:6f519a81440354a85eb592c5f32109ab80605f6b892455983a6f618bf87fabe9
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+RUN sed -i -e '/^deb /d' \
+      -e 's/^# deb http:/deb [check-valid-until=no] http:/' /etc/apt/sources.list
 
 RUN apt-get update && apt-get install -y \
       build-essential \
