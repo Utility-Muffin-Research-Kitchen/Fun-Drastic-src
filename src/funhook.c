@@ -183,10 +183,8 @@ static int g_pp_scale_pip   = PP_SCALE_PIP;
 #ifdef FUN_DUAL_PANEL
 #define LAYOUT_DUAL     5   // a DS screen on each panel
 #define LAYOUT_COUNT    6
-#define LAYOUT_MENU_ITEMS 7
 #else
 #define LAYOUT_COUNT    5
-#define LAYOUT_MENU_ITEMS 6
 #endif
 #define FF_TEMP_SLOT    9   // save slot used during FF speed change (transparent to user)
 #define CHEAT_TEMP_SLOT 8   // save slot used during cheat hot-apply (transparent to user)
@@ -966,6 +964,8 @@ static void picks_keep(void) {
 #else
 #define layout_count() LAYOUT_COUNT
 #endif
+/* The SCREEN LAYOUT page: the layouts on offer, then SCALING. */
+#define LAYOUT_ROWS (layout_count() + 1)
 
 static int           (*real_SDL_Init)(Uint32) = NULL;
 static SDL_Window*   (*real_SDL_CreateWindow)(const char*,int,int,int,int,Uint32) = NULL;
@@ -3693,7 +3693,7 @@ static void menu_render_layout(SDL_Renderer *r) {
 
     screen_slot_t pip_preview[2];
     const screen_slot_t *sl;
-    int preview_idx = (app.menu_item < LAYOUT_COUNT) ? app.menu_item : app.layout;
+    int preview_idx = (app.menu_item < layout_count()) ? app.menu_item : app.layout;
     if (preview_idx == 0) {
         get_pip_slots(app.swap_screens, app.pip_corner, app.pixel_perfect, pip_preview);
         sl = pip_preview;
@@ -3732,7 +3732,7 @@ static void menu_render_layout(SDL_Renderer *r) {
         }
     }
 
-    int preview_layout = (app.menu_item < LAYOUT_COUNT) ? app.menu_item : app.layout;
+    int preview_layout = (app.menu_item < layout_count()) ? app.menu_item : app.layout;
     int lw = str_w(layout_names[preview_layout], MN_NRM);
     int label_y = PREV_Y + PREV_H + 12;
     draw_string(r, tr(layout_names[preview_layout]),
@@ -3748,9 +3748,9 @@ static void menu_render_layout(SDL_Renderer *r) {
                     label_y + str_h(MN_NRM) + 10, MN_NRM, COL(DIM));
     }
 
-    const int LX = 16, LW = g_prev_x - LX - 14, LH = fit_row_h(LAYOUT_MENU_ITEMS), LY = g_content_y, LPAD = 14;
+    const int LX = 16, LW = g_prev_x - LX - 14, LH = fit_row_h(LAYOUT_ROWS), LY = g_content_y, LPAD = 14;
 
-    for (int i = 0; i < LAYOUT_MENU_ITEMS; i++) {
+    for (int i = 0; i < LAYOUT_ROWS; i++) {
         int iy  = LY + i * LH;
         int sel = (i == app.menu_item);
 
@@ -3758,7 +3758,7 @@ static void menu_render_layout(SDL_Renderer *r) {
 
         int ty = iy + (LH - str_h(MN_BIG)) / 2;
 
-        if (i == LAYOUT_COUNT) {
+        if (i == layout_count()) {
             SDL_Color tc = sel ? COL(TXT) : COL(DIM);
             draw_string(r, tr("SCALING"), LX + LPAD, ty, MN_BIG, tc);
             char vbuf[16];
@@ -3930,10 +3930,10 @@ static void menu_input_options(int btn) {
 static void menu_input_layout(int btn) {
     switch (btn) {
     case JOY_UP:
-        app.menu_item = (app.menu_item - 1 + LAYOUT_MENU_ITEMS) % LAYOUT_MENU_ITEMS;
+        app.menu_item = (app.menu_item - 1 + LAYOUT_ROWS) % LAYOUT_ROWS;
         break;
     case JOY_DOWN:
-        app.menu_item = (app.menu_item + 1) % LAYOUT_MENU_ITEMS;
+        app.menu_item = (app.menu_item + 1) % LAYOUT_ROWS;
         break;
     case JOY_LEFT:
     case JOY_RIGHT: {
@@ -3941,7 +3941,7 @@ static void menu_input_layout(int btn) {
         if (app.menu_item == 0) {
             app.pip_corner = (app.pip_corner + dir + 4) % 4;
             emu_config_save();
-        } else if (app.menu_item == LAYOUT_COUNT) {
+        } else if (app.menu_item == layout_count()) {
             app.pixel_perfect ^= 1;
             overlay_reload();
             app.pip_deferred_tex = NULL;
@@ -3951,16 +3951,13 @@ static void menu_input_layout(int btn) {
         break;
     }
     case JOY_A:
-        if (app.menu_item == LAYOUT_COUNT) {
+        if (app.menu_item == layout_count()) {
             app.pixel_perfect ^= 1;
             overlay_reload();
             app.pip_deferred_tex = NULL;
             vfb_clear();
             emu_config_save();
         } else {
-#ifdef FUN_DUAL_PANEL
-            if (app.menu_item >= layout_count()) break;
-#endif
             app.layout = app.menu_item;
             overlay_reload();
             emu_config_save();

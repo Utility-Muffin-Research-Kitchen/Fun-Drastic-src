@@ -202,12 +202,15 @@ static struct {
 
 static int two_panels(void) { return !g_top.probed || g_top.found; }
 
+static void top_teardown(void);
+
 /* Carry on with one panel, in the layout picked for one. */
 static void dual_off(const char *why) {
     fprintf(stderr, "[fun] top panel: %s - one window\n", why);
     picks_keep();
     g_top.probed = 1;
-    g_top.found = g_top.on = 0;
+    g_top.found = 0;
+    top_teardown();
     picks_use();
     overlay_reload();
 }
