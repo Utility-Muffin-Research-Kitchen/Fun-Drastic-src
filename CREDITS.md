@@ -34,6 +34,13 @@ people's, and it is what makes Fun Drastic possible.
 - **stb_image** and **stb_truetype** — image loading and TrueType rasterising
   by Sean Barrett (public domain / MIT).
 
+## Taken from other projects
+
+- **[SuperDrastic](https://github.com/Bananalinux/SuperDrastic)** — MIT
+  License, Copyright (c) 2026 JorreFog and the SuperDrastic contributors. Its
+  finding of why DraStic sometimes shows no frame, and the fix, are in
+  `src/superdrastic/` with its license.
+
 ## Fonts
 
 - **Noto Sans CJK SC** (shipped as `fonts/Translate.otf`) — Google, under the

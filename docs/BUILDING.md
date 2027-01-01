@@ -53,6 +53,9 @@ feature flags — live in `src/platforms/platform_<target>.h`, pulled in with
 Makefile's build and pack rules, and — for a 32-bit device — an `armhf`
 marker file; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+`src/superdrastic/` holds the parts taken from SuperDrastic, with their own
+license; `funhook.c` includes them for 64-bit devices only.
+
 ## 3. DraStic (included)
 
 DraStic is bundled under `emulator/` — nothing to supply. The layout:
