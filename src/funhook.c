@@ -3761,7 +3761,7 @@ static void menu_render_layout(SDL_Renderer *r) {
         if (i == layout_count()) {
             SDL_Color tc = sel ? COL(TXT) : COL(DIM);
             draw_string(r, tr("SCALING"), LX + LPAD, ty, MN_BIG, tc);
-            char vbuf[16];
+            char vbuf[32];
             snprintf(vbuf, sizeof(vbuf), "< %s >", app.pixel_perfect ? tr("NATIVE") : tr("ASPECT"));
             SDL_Color vc = sel ? COL(TXT) : COL(ACC);
             int vw = str_w(vbuf, MN_BIG);
@@ -4372,7 +4372,8 @@ static void menu_render_audiovisual(SDL_Renderer *r) {
         char avbuf[32];
         const char *vstr;
         if (is_sub) {
-            vstr = vals[i];
+            /* a pack's name is its folder's */
+            vstr = (i == AV_LAYOUT || !app.overlay_pack_idx) ? tr(vals[i]) : vals[i];
         } else {
             snprintf(avbuf, sizeof(avbuf), "< %s >", tr(vals[i]));
             vstr = avbuf;
