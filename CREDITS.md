@@ -14,19 +14,19 @@ people's, and it is what makes Fun Drastic possible.
 - **DraStic free BIOS** — the drop-in ARM7/ARM9 BIOS replacement bundled with
   DraStic, used so no Nintendo BIOS files are required.
 
-## Taken from other projects
-
-- **[SuperDrastic](https://github.com/Bananalinux/SuperDrastic)** — MIT
-  License, Copyright (c) 2026 JorreFog and the SuperDrastic contributors. Its
-  finding of why DraStic sometimes shows no frame, and the fix, are in
-  `src/superdrastic/` with its license.
-
 ## Libraries
 
 - **SDL2** — Simple DirectMedia Layer (zlib license). Fun Drastic targets the
   SDL2 API; DraStic's own SDL2 provides it at run time.
 - **stb_image** and **stb_truetype** — image loading and TrueType rasterising
   by Sean Barrett (public domain / MIT).
+
+## Taken from other projects
+
+- **[SuperDrastic](https://github.com/Bananalinux/SuperDrastic)** — MIT
+  License, Copyright (c) 2026 JorreFog and the SuperDrastic contributors. Its
+  finding of why DraStic sometimes shows no frame, and the fix, are in
+  `src/superdrastic/` with its license.
 
 ## Fonts
 
