@@ -8,7 +8,7 @@
 enum lcd_filter { LCD_OFF, LCD_GRID, LCD_1X, LCD_3X, LCD_FILTERS };
 enum lcd_intensity { LCD_SOFT, LCD_MEDIUM, LCD_ORIGINAL, LCD_STRONG, LCD_INTENSITIES };
 
-/* Settings from the environment (FUN_LCD_*); lcd_grid_select overrides them. */
+/* No mask until lcd_grid_select picks one. */
 void lcd_grid_init(int native_width, int native_height);
 void lcd_grid_select(enum lcd_filter filter, enum lcd_intensity intensity);
 bool lcd_grid_is_enabled(void);
