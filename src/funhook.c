@@ -4028,6 +4028,9 @@ static void capture_button(void (*render)(SDL_Renderer *), int *btn, int *mod) {
         present_vfb();
         if (!bound) real_SDL_Delay(16);
     }
+#ifdef FUN_DUAL_PANEL
+    g_tap_pending = 0;   /* no button, and not meant for the list */
+#endif
 }
 
 static void bind_shortcut(int sc_idx) {
@@ -4222,6 +4225,9 @@ static void menu_render_overlay(SDL_Renderer *r) {
         if (idx >= total) break;
         int iy = LY + i * LH;
         int sel = (idx == app.menu_item);
+#ifdef FUN_DUAL_PANEL
+        tap_row(LX, iy, LW, LH, sel);
+#endif
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         if (sel) {
             fill_rect(r, LX, iy + 2, LW, LH - 4, C_SEL);
@@ -6015,8 +6021,8 @@ repoll:
 
 #ifdef FUN_DUAL_PANEL
             {
-                int tap = tap_button(menu_nav_dispatch, g_osk.active ||
-                                     app.emu_clock_editing || app.emu_bday_editing);
+                int tap = tap_button(menu_nav_dispatch, g_osk.active || app.emu_bday_editing ? "" :
+                                     app.emu_clock_editing ? tr("B: CANCEL  A: SAVE") : NULL);
                 if (tap >= 0) menu_nav_dispatch(tap);
             }
 #endif

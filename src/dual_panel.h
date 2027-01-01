@@ -638,15 +638,32 @@ static void tap_row(int x, int y, int w, int h, int sel) {
     g_tap_rows[g_tap_nrows++] = (SDL_Rect){ x, y, w, h };
 }
 
+static int str_w(const char *s, int scale);
+
+/* Whether the selected row shows its value between < and >. */
+static int tap_spins(void) {
+    switch (app.view) {
+    case VIEW_AUDIOVISUAL: return app.menu_item != AV_LAYOUT && app.menu_item != AV_OVERLAY;
+    case VIEW_EMULATOR:    return app.menu_item != EMU_CUSTOM_CLOCK || app.rtc_mode != 2;
+    case VIEW_USER:        return app.menu_item == USR_LANGUAGE || app.menu_item == USR_FAV_COLOR;
+    default:               return 0;
+    }
+}
+
 /* The button a pending tap stands for, or -1. A tap on another row moves the
    selection there; a tap on the selected one is A, and on the value at its
-   right end LEFT or RIGHT. The footer's two halves are B and A. */
-static int tap_button(void (*step)(int), int modal) {
+   right end LEFT or RIGHT. The footer's two halves are B and A. An editor over
+   the rows has no A there, unless `editor`, the footer's left half, names one
+   after its B. */
+static int tap_button(void (*step)(int), const char *editor) {
     if (!g_tap_pending) return -1;
     g_tap_pending = 0;
     int x = g_tap_x, y = g_tap_y;
+    if (editor) {
+        if (y < FOOTER_Y || x >= VFB_W / 2) return -1;
+        return *editor && x >= 16 + str_w(editor, MN_NRM) / 2 ? JOY_A : JOY_B;
+    }
     if (y >= FOOTER_Y) return x < VFB_W / 2 ? JOY_B : JOY_A;
-    if (modal) return -1;   /* a popup over the rows */
     for (int i = 0; i < g_tap_nrows; i++) {
         const SDL_Rect *r = &g_tap_rows[i];
         if (x < r->x || x >= r->x + r->w || y < r->y || y >= r->y + r->h) continue;
@@ -657,9 +674,7 @@ static int tap_button(void (*step)(int), int modal) {
             return -1;
         }
         int at = (x - r->x) * 100 / r->w;
-        int has_value = app.view == VIEW_AUDIOVISUAL || app.view == VIEW_EMULATOR ||
-                        app.view == VIEW_USER;
-        if (has_value && at >= 55) return at >= 80 ? JOY_RIGHT : JOY_LEFT;
+        if (tap_spins() && at >= 55) return at >= 80 ? JOY_RIGHT : JOY_LEFT;
         return JOY_A;
     }
     return -1;
