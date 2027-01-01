@@ -6259,13 +6259,29 @@ static char **g_argv = NULL;
 /* Runs DraStic again when a start hangs. Only a start: later on, two seconds
    without a frame also happen when the launcher suspends the sound before it
    puts the device to sleep, and a restart would throw the running game away. */
-#define BOOT_MS 10000
+#define BOOT_MS       10000
+#define BOOT_RESTARTS 3   /* then it quits, back to the launcher */
+static clockid_t g_main_clock;
+
+/* A start that hangs waits on a lock and uses no CPU time. One that is only
+   slow, like a big zipped game on a slow card, does. */
+static int main_thread_worked(void) {
+    static int64_t last = 0;
+    struct timespec t;
+    if (clock_gettime(g_main_clock, &t) != 0) return 0;
+    int64_t us = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+    int worked = us - last >= 1000;
+    last = us;
+    return worked;
+}
+
 static void *boot_watchdog(void *arg) {
     (void)arg;
     real_SDL_Delay(500);
     while (1) {
         real_SDL_Delay(1000);
         if (app.quitting) return NULL;
+        int worked = main_thread_worked();
         if (app.in_menu || app.ff_restore_pending || app.cheat_restore_pending) continue;
         if (app.ff_speed > 0 || app.plat_busy > 0) continue;
         uint32_t now  = SDL_GetTicks();
@@ -6273,10 +6289,15 @@ static void *boot_watchdog(void *arg) {
         int hung = (last == 0) ? ((now - app.launch_time) > 2000)
                                : ((now - last) > 2000);
         if (!hung && now - app.launch_time > BOOT_MS) return NULL;
-        if (!hung) continue;
-        static int retried = 0;
-        if (!retried) {
-            retried = 1;
+        if (!hung || worked) continue;
+        /* counted in the environment: nothing else survives execv */
+        const char *env = getenv("FUN_BOOT_RESTARTS");
+        int restarts = env ? atoi(env) : 0;
+        if (restarts >= 0 && restarts < BOOT_RESTARTS) {
+            char count[12];
+            snprintf(count, sizeof(count), "%d", restarts + 1);
+            setenv("FUN_BOOT_RESTARTS", count, 1);
+            fprintf(stderr, "[fun] the start hangs: restart %s of %d\n", count, BOOT_RESTARTS);
             /* keep the launcher's LD_PRELOAD if set - a wrong guess here
                relaunches the emulator without the hook */
             const char *cur_preload = getenv("LD_PRELOAD");
@@ -6287,6 +6308,7 @@ static void *boot_watchdog(void *arg) {
             }
             execv(g_argv[0], g_argv);
         }
+        fprintf(stderr, "[fun] the start hangs: giving up\n");
         real_exit(1);
     }
     return NULL;
@@ -6325,6 +6347,8 @@ static int hook_main(int argc, char **argv, char **envp) {
         app.prepare_frames = 30;
         app.launch_time = SDL_GetTicks();
         g_argv = argv;
+        if (pthread_getcpuclockid(pthread_self(), &g_main_clock) != 0)
+            g_main_clock = CLOCK_PROCESS_CPUTIME_ID;
 
         {
             pthread_t wdog;
