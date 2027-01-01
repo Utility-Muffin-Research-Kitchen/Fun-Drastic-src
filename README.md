@@ -16,6 +16,8 @@ Not affiliated with DraStic's author (Exophase) or Nintendo. See
 Fun Drastic is the hook and its visuals. It builds from one source for three
 worked targets: **Leaf** (Miniloong Pocket 1, 64-bit), **brick** (TrimUI Brick /
 Smart Pro, 64-bit, NextUI), and **h700** (Allwinner H700 family, 32-bit armhf).
+A fourth hook, **rgdsplus**, is for the Anbernic RG DS Plus under Leaf with both
+of its screens in use; it has no package target here (see "Two screens").
 A platform-header template and a target template are in place for adding more.
 
 ## Layout
@@ -27,7 +29,12 @@ src/
     platform_leaf.h       64-bit example (Leaf)
     platform_brick.h      64-bit example (TrimUI Brick / NextUI)
     platform_h700.h       32-bit armhf example (Allwinner H700)
+    platform_rgdsplus.h   two panels, 64-bit (Anbernic RG DS Plus)
     platform_template.h   skeleton for a new device
+  dual_panel.h      a DS screen on each panel, and the touchscreen as the pen
+                    (FUN_DUAL_PANEL)
+  lcd_*, lcd1x.c, lcd3x.c
+                    LCD masks (FUN_LCD_MASK)
   lib/              third-party single-header libs (stb_image, stb_truetype)
 
 shared/             payload every package ships: fonts, languages, cursor,
@@ -60,7 +67,7 @@ and package.
 
 ```
 make image        # build the fundrastic-build toolchain image (once)
-make leaf         # build a hook (or: make brick, make h700, make all)
+make leaf         # build a hook (or: brick, h700, rgdsplus, all)
 make pack-leaf    # assemble the package (pack-brick, pack-h700)
 ```
 
@@ -88,6 +95,28 @@ is no language menu, so a language change takes effect on the next launch.
 To add a language, copy `shared/language/template.txt` to its locale code
 (e.g. `ja_JP.txt`), translate the right side, and drop it in
 `shared/language/`. No code change is needed.
+
+## Two screens
+
+The `rgdsplus` hook starts with the DS's upper screen on the upper panel and its
+touch screen on the lower one, in a sixth layout named BOTH PANELS. Touch the
+lower panel to use the DS pen. The swap button exchanges the pictures, and the
+lower panel stays the pen's. The menu opens on the lower panel; tap a row to
+select it and tap it again to use it.
+
+The other five layouts use the lower panel and leave the upper one black. Two
+masks, LCD FILTER and LCD INTENSITY under OPTIONS > AUDIOVISUAL, draw the DS's pixel
+grid. The hook keeps its layout, swap and masks in `user_two_screens.cfg`, so
+the choices you made for one screen in `user_emu.cfg` stay as they are.
+
+It needs a Wayland compositor that lets a program choose the output of each of
+its windows. If a panel is missing, or the second window can't be opened, the
+hook goes on with one window and the one-screen layouts.
+
+| Variable | Effect |
+| --- | --- |
+| `FUN_DUAL=0` | One window and the one-screen layouts |
+| `FUN_PANEL_MAIN`, `FUN_PANEL_TOP` | The panel with the menu and the pen, and the other one: a connector name (`DSI-1`, `DSI-2`) or a display number |
 
 ## Batteries included
 

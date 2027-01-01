@@ -1,5 +1,7 @@
 # Fun Drastic language file - Korean (ko_KR)
 # Save as UTF-8.
+# Drafts, not checked by a speaker: BOTH PANELS, GRID, LCD FILTER,
+# LCD INTENSITY, MEDIUM, ORIGINAL, SOFT, STRONG.
 
 3D THREADING=3D 스레딩
 A BUTTON=A 버튼
@@ -22,6 +24,7 @@ BACKUP SAV=백업 SAV
 BIRTHDAY=생일
 BOT LEFT=왼쪽 아래
 BOT RIGHT=오른쪽 아래
+BOTH PANELS=양쪽 패널
 CHEATS=치트
 COMPRESS STATES=상태 압축
 CONTINUE=계속
@@ -45,15 +48,21 @@ FIX MAIN 2D=메인 2D 보정
 FOCUS=포커스
 FRAME SKIP=프레임 스킵
 GBA CART=GBA 카트리지
+GRID=격자
 HI-RES 3D=고해상도 3D
 HOLD MENU FOR COMBO=메뉴 길게 눌러 조합키
 IMAGE QUALITY=화질
 L BUTTON=L 버튼
 L/R: FIELD  U/D: CHANGE=L/R: 필드  U/D: 변경
 LANGUAGE=언어
+LCD FILTER=LCD 필터
+LCD INTENSITY=LCD 강도
+LCD1X=LCD1X
+LCD3X=LCD3X
 LEFT=왼쪽
 LOAD STATE=상태 불러오기
 MANUAL=수동
+MEDIUM=중간
 NATIVE=원본
 NEXT LAYOUT=다음 레이아웃
 NO OVERLAYS FOUND=오버레이 없음
@@ -65,6 +74,7 @@ No game loaded.=불러온 게임이 없습니다.
 OFF=끔
 ON=켬
 OPTIONS=옵션
+ORIGINAL=원본
 OVERLAY=오버레이
 PIP CORNER=PIP 위치
 PLAYER NAME=플레이어 이름
@@ -93,9 +103,11 @@ SLOT 2 DEVICE=슬롯 2 장치
 SLOW=느림
 SLOWEST=가장 느림
 SMOOTH=부드럽게
+SOFT=약하게
 SRAM CART=SRAM 카트리지
 STACKED=상하 배치
 START=START
+STRONG=강하게
 SWAP SCREENS=화면 교체
 SYSTEM=시스템
 THEME=테마

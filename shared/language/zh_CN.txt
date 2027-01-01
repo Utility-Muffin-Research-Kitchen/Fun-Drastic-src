@@ -1,5 +1,7 @@
 # 简体中文 - Fun Drastic. UTF-8. STARTER translation for testing the
 # translate font - please have a native speaker review before shipping.
+# Drafts, not checked by a speaker: BOTH PANELS, GRID, LCD FILTER,
+# LCD INTENSITY, MEDIUM, ORIGINAL, SOFT, STRONG.
 
 3D THREADING=3D 多线程
 A BUTTON=A 键
@@ -22,6 +24,7 @@ BACKUP SAV=备份存档
 BIRTHDAY=生日
 BOT LEFT=左下
 BOT RIGHT=右下
+BOTH PANELS=双屏
 CHEATS=金手指
 COMPRESS STATES=压缩存档
 CONTINUE=继续
@@ -45,15 +48,21 @@ FIX MAIN 2D=修正 2D
 FOCUS=焦点
 FRAME SKIP=跳帧
 GBA CART=GBA 卡带
+GRID=网格
 HI-RES 3D=高清 3D
 HOLD MENU FOR COMBO=按住 MENU 组合
 IMAGE QUALITY=画质
 L BUTTON=L 键
 L/R: FIELD  U/D: CHANGE=L/R: 字段  U/D: 修改
 LANGUAGE=语言
+LCD FILTER=LCD 滤镜
+LCD INTENSITY=LCD 强度
+LCD1X=LCD1X
+LCD3X=LCD3X
 LEFT=左
 LOAD STATE=读取存档
 MANUAL=手动
+MEDIUM=中
 NATIVE=原生
 NEXT LAYOUT=下个布局
 NO OVERLAYS FOUND=未找到边框
@@ -65,6 +74,7 @@ No game loaded.=未加载游戏。
 OFF=关
 ON=开
 OPTIONS=选项
+ORIGINAL=原始
 OVERLAY=边框
 PIP CORNER=画中画角
 PLAYER NAME=玩家名称
@@ -93,9 +103,11 @@ SLOT 2 DEVICE=卡槽2 设备
 SLOW=慢
 SLOWEST=最慢
 SMOOTH=平滑
+SOFT=弱
 SRAM CART=SRAM 卡带
 STACKED=堆叠
 START=START
+STRONG=强
 SWAP SCREENS=交换屏幕
 SYSTEM=系统
 THEME=主题

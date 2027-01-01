@@ -14,6 +14,19 @@ people's, and it is what makes Fun Drastic possible.
 - **DraStic free BIOS** — the drop-in ARM7/ARM9 BIOS replacement bundled with
   DraStic, used so no Nintendo BIOS files are required.
 
+## Dual panel and LCD masks
+
+- **[lincolnpomper](https://github.com/lincolnpomper)** — the RG DS Plus
+  adaptation in [drastic-ui-plus](https://github.com/lincolnpomper/drastic-ui-plus)
+  (and pull request #7 here). Taken from it, under the same licence: touching
+  the panel as the DS stylus, switching DraStic's own fast-forward live, and
+  the LCD grid, LCD1x and LCD3x masks with their tests.
+- **[dapass5](https://github.com/dapass5)** — keeping the screens known in
+  high-resolution 3D (pull request #8).
+- **Gigaherz** — public-domain
+  [LCD3x shader distributed with RetroArch](https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/lcd3x.slang),
+  the basis of the LCD3x and LCD1x masks.
+
 ## Libraries
 
 - **SDL2** — Simple DirectMedia Layer (zlib license). Fun Drastic targets the
