@@ -46,6 +46,7 @@ Fixes made here should go back to tenlevels so his own tree carries them too.
 | #8 | Register DraStic's 512x384 screen textures too — with `hires_3d` on, layouts and the screen swap lost the top screen (by dapass5); the PIP screen no longer depends on the texture's alpha, which DraStic leaves at 0 in three pixels of four at that size |
 | #9 | Add the Korean menu translation, `shared/language/ko_KR.txt` (by cumasterns-cpu) |
 | #13 | Let the boot watchdog end once a start has been drawing for 10 seconds — it ran DraStic again after any two seconds without a frame, and Leaf's way into sleep takes longer than that, so every sleep in a game started the game over |
+| #15 | Quit when asked to while the menu is open — the menu's own event loop dropped `SDL_QUIT`, so a SIGTERM did nothing until the menu was closed. Not on h700, which reads its pad without SDL's events |
 | #14 | Make the microphone button count as blowing — games want a sound that just clips the microphone, and the recording was too quiet for that, so `shared/microphone/microphone.wav` is now noise written by `tools/gen_microphone_wav.py`; the hook starts it over while the button is held, where DraStic went silent after 3 seconds |
 
 ## Licensing
