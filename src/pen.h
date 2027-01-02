@@ -31,12 +31,22 @@ static int pen_is(const pen_finger_t *f, int64_t dev, int64_t id) {
     return f->on && !f->lifted && f->dev == dev && f->id == id;
 }
 
+/* Puts down the finger that waited, once the pen was up for long enough. */
+static int pen_due(pen_t *p) {
+    if (p->down || !p->next.on || p->reads < PEN_UP_READS) return 0;
+    p->now = p->next;
+    p->next.on = 0;
+    p->down = 1; p->reads = 0;
+    return 1;
+}
+
 /* One pen, so the first finger has it; 0 when this one doesn't get it. Of
    several that come and go while the pen has to be up, the last one counts. */
 static int pen_press(pen_t *p, int64_t dev, int64_t id, uint32_t x, uint32_t y) {
     if (p->now.on && !p->now.lifted)   return 0;
     if (p->next.on && !p->next.lifted) return 0;
     pen_finger_t f = { 1, 0, dev, id, x, y };
+    pen_due(p);   /* the tap before this one goes first */
     if (p->down || p->reads < PEN_UP_READS) { p->next = f; return 1; }
     p->now = f;
     p->down = 1; p->reads = 0;
@@ -62,10 +72,8 @@ static void pen_read(pen_t *p) {
             return;
         }
         p->now.on = p->down = p->reads = 0;
-    } else if (p->next.on && p->reads >= PEN_UP_READS) {
-        p->now = p->next;
-        p->next.on = 0;
-        p->down = 1; p->reads = 1;
+    } else if (pen_due(p)) {
+        p->reads = 1;
         return;
     }
     if (p->reads < PEN_UP_READS) p->reads++;

@@ -76,6 +76,25 @@ int main(void) {
     pen_press(&pen, 1, 2, 3, 0); reads(9);
     expect("the last of three", "111..3333");
 
+    /* the third lands just before the second would be shown */
+    start();
+    pen_press(&pen, 1, 0, 1, 0); pen_lift(&pen, 1, 0);
+    pen_press(&pen, 1, 0, 2, 0); pen_lift(&pen, 1, 0); reads(5);
+    pen_press(&pen, 1, 0, 3, 0); pen_lift(&pen, 1, 0); reads(12);
+    expect("three taps, the last after five reads", "111..222..333....");
+
+    /* whenever three taps come, each place is seen once at most and in order */
+    for (int a = 0; a < 12; a++) for (int b = 0; b < 12; b++) {
+        start();
+        pen_press(&pen, 1, 0, 1, 0); pen_lift(&pen, 1, 0); reads(a);
+        pen_press(&pen, 1, 0, 2, 0); pen_lift(&pen, 1, 0); reads(b);
+        pen_press(&pen, 1, 0, 3, 0); pen_lift(&pen, 1, 0); reads(16);
+        char order[16] = ""; int k = 0;
+        for (int i = 0; i < n; i++)
+            if (seen[i] != '.' && (!i || seen[i - 1] != seen[i])) order[k++] = seen[i];
+        assert(!strcmp(order, "123") || (!strcmp(order, "13") && a + b < 5));
+    }
+
     start();
     pen_press(&pen, 1, 0, 1, 0); pen_lift(&pen, 1, 0);
     pen_press(&pen, 1, 0, 2, 0); reads(1);
