@@ -2248,9 +2248,11 @@ static void *drastic_system(void) { return (void *)(uintptr_t)OFF_VAR_SYSTEM; }
 static void *drastic_system(void) { return DRASTIC_VAR(OFF_VAR_SYSTEM); }
 #endif
 
+#ifdef NDS_NATIVE_FF_OFF
+#include "sound_ring.h"
+#endif
 #ifdef FUN_DUAL_PANEL
 #include "pen.h"
-#include "sound_ring.h"
 static pen_t g_pen = { .reads = PEN_UP_READS };   /* a finger on the DS touch screen */
 #endif
 
