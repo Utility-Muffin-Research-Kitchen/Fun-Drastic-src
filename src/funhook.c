@@ -6274,16 +6274,24 @@ static char **g_argv = NULL;
 #define BOOT_RESTARTS 3   /* then it quits, back to the launcher */
 static clockid_t g_main_clock;
 
-/* A start that hangs waits on a lock and uses no CPU time. One that is only
-   slow, like a big zipped game on a slow card, does. */
-static int main_thread_worked(void) {
+/* A start that hangs waits on a lock: it sleeps and uses no CPU time. One that
+   is only slow, like a big game on a slow card, works or waits for the card
+   (state D). */
+static int main_thread_busy(void) {
     static int64_t last = 0;
     struct timespec t;
     if (clock_gettime(g_main_clock, &t) != 0) return 0;
     int64_t us = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
     int worked = us - last >= 1000;
     last = us;
-    return worked;
+    if (worked) return 1;
+    char stat[128] = "";   /* "PID (NAME) STATE ...", of the main thread */
+    int fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, stat, sizeof(stat) - 1);
+    close(fd);
+    const char *name_end = n > 0 ? strrchr(stat, ')') : NULL;
+    return name_end && !strncmp(name_end, ") D", 3);
 }
 
 static void *boot_watchdog(void *arg) {
@@ -6292,15 +6300,15 @@ static void *boot_watchdog(void *arg) {
     while (1) {
         real_SDL_Delay(1000);
         if (app.quitting) return NULL;
-        int worked = main_thread_worked();
+        int busy = main_thread_busy();
+        uint32_t last = app.last_render_ticks;
+        /* a picture from after BOOT_MS: the start went well, also if the menu
+           or fast forward is on now */
+        if (last && last - app.launch_time > BOOT_MS) return NULL;
         if (app.in_menu || app.ff_restore_pending || app.cheat_restore_pending) continue;
         if (app.ff_speed > 0 || app.plat_busy > 0) continue;
-        uint32_t now  = SDL_GetTicks();
-        uint32_t last = app.last_render_ticks;
-        int hung = (last == 0) ? ((now - app.launch_time) > 2000)
-                               : ((now - last) > 2000);
-        if (!hung && now - app.launch_time > BOOT_MS) return NULL;
-        if (!hung || worked) continue;
+        int hung = SDL_GetTicks() - (last ? last : app.launch_time) > 2000;
+        if (!hung || busy) continue;
         /* counted in the environment: nothing else survives execv */
         const char *env = getenv("FUN_BOOT_RESTARTS");
         int restarts = env ? atoi(env) : 0;
