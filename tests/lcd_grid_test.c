@@ -3,12 +3,9 @@
 #include <stdio.h>
 #include "../src/lcd_grid.h"
 
-static void check_mask(SDL_Renderer *renderer, const char *preset,
-                       unsigned line, unsigned crossing) {
-    if (preset) setenv("FUN_LCD_INTENSITY", preset, 1);
-    else unsetenv("FUN_LCD_INTENSITY");
-    lcd_grid_clear_cache();
-    lcd_grid_init(256, 192);
+static void check_mask(SDL_Renderer *renderer, enum lcd_filter filter,
+                       enum lcd_intensity preset, unsigned line, unsigned crossing) {
+    lcd_grid_select(filter, preset);
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     SDL_RenderClear(renderer);
     SDL_Rect rect = {0, 0, 1024, 768};
@@ -31,12 +28,9 @@ static void check_mask(SDL_Renderer *renderer, const char *preset,
     free(pixels);
 }
 
-static void check_periodic_mask(SDL_Renderer *renderer, const char *filter,
-                                 const char *preset, const uint32_t expected[4]) {
-    setenv("FUN_LCD_FILTER", filter, 1);
-    setenv("FUN_LCD_INTENSITY", preset, 1);
-    lcd_grid_clear_cache();
-    lcd_grid_init(256, 192);
+static void check_periodic_mask(SDL_Renderer *renderer, enum lcd_filter filter,
+                                 enum lcd_intensity preset, const uint32_t expected[4]) {
+    lcd_grid_select(filter, preset);
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     SDL_RenderClear(renderer);
     SDL_Rect screen = {0, 0, 1024, 768};
@@ -58,46 +52,44 @@ int main(void) {
     assert(surface);
     SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
     assert(renderer);
-    const char *shaders[] = {"lcd3x", "lcd-grid", "none", "auto", "unknown", NULL};
-    for (unsigned i = 0; i < sizeof(shaders) / sizeof(*shaders); ++i) {
-        if (shaders[i]) setenv("FUN_LCD_FILTER", shaders[i], 1);
-        else unsetenv("FUN_LCD_FILTER");
-        check_mask(renderer, "soft", 217, 184);
-        check_mask(renderer, "medium", 191, 143);
-        check_mask(renderer, "original", 158, 98);
-        check_mask(renderer, "strong", 128, 64);
-        check_mask(renderer, "invalid", 158, 98);
-        check_mask(renderer, NULL, 158, 98);
+    lcd_grid_init(256, 192);
+    assert(!lcd_grid_is_enabled());
+    for (enum lcd_filter filter = LCD_GRID; ; filter = LCD_OFF) {
+        check_mask(renderer, filter, LCD_SOFT, 217, 184);
+        check_mask(renderer, filter, LCD_MEDIUM, 191, 143);
+        check_mask(renderer, filter, LCD_ORIGINAL, 158, 98);
+        check_mask(renderer, filter, LCD_STRONG, 128, 64);
+        if (filter == LCD_OFF) break;
     }
-    check_periodic_mask(renderer, "retroarch-lcd1x", "soft",
+    check_periodic_mask(renderer, LCD_1X, LCD_SOFT,
                         (const uint32_t[]){0xd2d2d2ff, 0xf5f5f5ff, 0xf5f5f5ff, 0xd2d2d2ff});
-    check_periodic_mask(renderer, "retroarch-lcd1x", "medium",
+    check_periodic_mask(renderer, LCD_1X, LCD_MEDIUM,
                         (const uint32_t[]){0xbbbbbbff, 0xf1f1f1ff, 0xf1f1f1ff, 0xbbbbbbff});
-    check_periodic_mask(renderer, "retroarch-lcd1x", "original",
+    check_periodic_mask(renderer, LCD_1X, LCD_ORIGINAL,
                         (const uint32_t[]){0xa5a5a5ff, 0xecececff, 0xecececff, 0xa5a5a5ff});
-    check_periodic_mask(renderer, "retroarch-lcd1x", "strong",
+    check_periodic_mask(renderer, LCD_1X, LCD_STRONG,
                         (const uint32_t[]){0x4e4e4eff, 0xd9d9d9ff, 0xd9d9d9ff, 0x4e4e4eff});
-    check_periodic_mask(renderer, "retroarch-lcd3x", "soft",
+    check_periodic_mask(renderer, LCD_3X, LCD_SOFT,
                         (const uint32_t[]){0xf5eacbff, 0xd2fcddff, 0xd2ddfcff, 0xf5cbeaff});
-    check_periodic_mask(renderer, "retroarch-lcd3x", "medium",
+    check_periodic_mask(renderer, LCD_3X, LCD_MEDIUM,
                         (const uint32_t[]){0xf1e0b1ff, 0xbbfaccff, 0xbbccfaff, 0xf1b1e0ff});
-    check_periodic_mask(renderer, "retroarch-lcd3x", "original",
+    check_periodic_mask(renderer, LCD_3X, LCD_ORIGINAL,
                         (const uint32_t[]){0xecd598ff, 0xa5f9bcff, 0xa5bcf9ff, 0xec98d5ff});
-    check_periodic_mask(renderer, "retroarch-lcd3x", "strong",
+    check_periodic_mask(renderer, LCD_3X, LCD_STRONG,
                         (const uint32_t[]){0xd9ad35ff, 0x4ef37aff, 0x4e7af3ff, 0xd935adff});
     setenv("FUN_LCD_BRIGHTEN_SCANLINES", "1.0", 1);
-    check_periodic_mask(renderer, "retroarch-lcd1x", "original",
+    check_periodic_mask(renderer, LCD_1X, LCD_ORIGINAL,
                         (const uint32_t[]){0x8f8f8fff, 0xcdcdcdff, 0xcdcdcdff, 0x8f8f8fff});
     setenv("FUN_LCD_BRIGHTEN_SCANLINES", "nan", 1);
     setenv("FUN_LCD_BRIGHTEN_LCD", "1.0", 1);
-    check_periodic_mask(renderer, "retroarch-lcd1x", "original",
+    check_periodic_mask(renderer, LCD_1X, LCD_ORIGINAL,
                         (const uint32_t[]){0x252525ff, 0xd6d6d6ff, 0xd6d6d6ff, 0x252525ff});
     setenv("FUN_LCD_BRIGHTEN_SCANLINES", "1.5", 1);
-    check_periodic_mask(renderer, "retroarch-lcd1x", "strong",
+    check_periodic_mask(renderer, LCD_1X, LCD_STRONG,
                         (const uint32_t[]){0xff, 0x8a8a8aff, 0x8a8a8aff, 0xff});
     lcd_grid_clear_cache();
     SDL_DestroyRenderer(renderer);
     SDL_FreeSurface(surface);
     SDL_Quit();
-    puts("PASS: all output pixels, four intensities, defaults, disabled filter and LCD1x/LCD3x masks");
+    puts("PASS: all output pixels, four intensities, disabled filter and LCD1x/LCD3x masks");
 }

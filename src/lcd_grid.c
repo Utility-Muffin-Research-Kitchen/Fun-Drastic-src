@@ -51,24 +51,10 @@ static void lcd_grid_set_intensity(enum lcd_intensity intensity) {
 }
 
 void lcd_grid_init(int native_width, int native_height) {
-    const char *shader = getenv("FUN_LCD_FILTER");
     lcd_grid.filter = LCD_OFF;
-    if (shader) {
-        if (!strcmp(shader, "lcd3x") || !strcmp(shader, "lcd-grid"))
-            lcd_grid.filter = LCD_GRID;
-        else if (!strcmp(shader, "retroarch-lcd1x"))
-            lcd_grid.filter = LCD_1X;
-        else if (!strcmp(shader, "retroarch-lcd3x"))
-            lcd_grid.filter = LCD_3X;
-    }
-    const char *intensity = getenv("FUN_LCD_INTENSITY");
-    enum lcd_intensity level = LCD_ORIGINAL;
-    if (intensity && !strcmp(intensity, "soft")) level = LCD_SOFT;
-    else if (intensity && !strcmp(intensity, "medium")) level = LCD_MEDIUM;
-    else if (intensity && !strcmp(intensity, "strong")) level = LCD_STRONG;
     lcd_grid.settings.native_width = native_width;
     lcd_grid.settings.native_height = native_height;
-    lcd_grid_set_intensity(level);
+    lcd_grid_set_intensity(LCD_ORIGINAL);
     lcd_grid.generation++;
 }
 

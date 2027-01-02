@@ -202,12 +202,15 @@ static struct {
 
 static int two_panels(void) { return !g_top.probed || g_top.found; }
 
+static void top_teardown(void);
+
 /* Carry on with one panel, in the layout picked for one. */
 static void dual_off(const char *why) {
     fprintf(stderr, "[fun] top panel: %s - one window\n", why);
     picks_keep();
     g_top.probed = 1;
-    g_top.found = g_top.on = 0;
+    g_top.found = 0;
+    top_teardown();
     picks_use();
     overlay_reload();
 }
@@ -481,7 +484,7 @@ static void top_submit(void) {
 #endif
     if (app.swap_screens) {   /* the touch screen is up here, so is the cursor */
         if (g_pen.down) {
-            f.pen = 1; f.pen_x = (float)g_pen.x; f.pen_y = (float)g_pen.y;
+            f.pen = 1; f.pen_x = (float)g_pen.now.x; f.pen_y = (float)g_pen.now.y;
         } else if (app.cursor_mode ||
                    (app.cursor_stick_seen &&
                     (app.cursor_touch_down ||
@@ -557,20 +560,23 @@ static SDL_Rect pen_rect(void) {
     return cursor_touch_rect();
 }
 
-/* A tap can come and go within one of DraStic's input reads, and a game may
-   want to see the pen on two or three in a row: hold it down for at least
-   PEN_MIN_READS of them. */
-#define PEN_MIN_READS 3
-
 static int  g_tap_pending = 0;   /* a tap in the menu, in panel pixels */
 static int  g_tap_x, g_tap_y;
 
-static void pen_drop(void) {
-    g_pen.down = g_pen.lifting = 0;
+static void pen_apply(void) {
+    if (g_pen.down) {   /* the stick cursor goes on from here */
+        app.cursor_nx = (float)g_pen.now.x;
+        app.cursor_ny = (float)g_pen.now.y;
+    }
+    nds_touch_enforce();
 }
 
-static void pen_finger(const SDL_TouchFingerEvent *e) {
+static void pen_event(const SDL_TouchFingerEvent *e) {
     if (!app.window || app.quitting) return;
+    if (e->type == SDL_FINGERUP) {   /* from any window: a lost one never ends */
+        pen_lift(&g_pen, e->touchId, e->fingerId);
+        return;
+    }
     if (e->windowID != SDL_GetWindowID(app.window)) return;
     int w = g_vfb_w, h = g_vfb_h;
     float x = e->x * w, y = e->y * h;
@@ -581,39 +587,25 @@ static void pen_finger(const SDL_TouchFingerEvent *e) {
         }
         return;
     }
-    if (e->type == SDL_FINGERUP) {
-        if (g_pen.down && g_pen.dev == e->touchId && g_pen.id == e->fingerId)
-            g_pen.lifting = 1;
-        return;
-    }
-    if (e->type == SDL_FINGERDOWN) {
-        if (g_pen.down && !g_pen.lifting) return;   /* one pen, the first finger */
-    } else if (!g_pen.down || g_pen.lifting ||
-               g_pen.dev != e->touchId || g_pen.id != e->fingerId) {
-        return;
-    }
     SDL_Rect r = pen_rect();
     if (r.w <= 0 || r.h <= 0) return;
-    if (e->type == SDL_FINGERDOWN) {
-        if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) return;
-        g_pen.down = 1; g_pen.lifting = 0; g_pen.reads = 0;
-        g_pen.dev = e->touchId; g_pen.id = e->fingerId;
-    }
     float dx = (x - r.x) * DS_W / r.w, dy = (y - r.y) * DS_H / r.h;
-    g_pen.x = (uint32_t)fminf(DS_W - 1, fmaxf(0, dx));
-    g_pen.y = (uint32_t)fminf(DS_H - 1, fmaxf(0, dy));
-    app.cursor_nx = (float)g_pen.x;   /* the stick cursor goes on from here */
-    app.cursor_ny = (float)g_pen.y;
-    if (fun_evlog() && e->type == SDL_FINGERDOWN)
-        fprintf(stderr, "[fun] pen %.3f,%.3f -> %u,%u\n", e->x, e->y, g_pen.x, g_pen.y);
-    nds_touch_enforce();
+    uint32_t px = (uint32_t)fminf(DS_W - 1, fmaxf(0, dx));
+    uint32_t py = (uint32_t)fminf(DS_H - 1, fmaxf(0, dy));
+    if (e->type == SDL_FINGERMOTION) {
+        pen_move(&g_pen, e->touchId, e->fingerId, px, py);
+    } else {
+        if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) return;
+        if (pen_press(&g_pen, e->touchId, e->fingerId, px, py) && fun_evlog())
+            fprintf(stderr, "[fun] pen %.3f,%.3f -> %u,%u\n", e->x, e->y, px, py);
+    }
+    pen_apply();
 }
 
 /* DraStic has read all its events for this frame. */
-static void pen_read(void) {
-    if (!g_pen.down) return;
-    if (++g_pen.reads > PEN_MIN_READS && g_pen.lifting) pen_drop();
-    nds_touch_enforce();
+static void pen_frame(void) {
+    pen_read(&g_pen);
+    pen_apply();
 }
 
 /* Touch and mouse events are the hook's: DraStic truncates SDL's 0..1 finger
@@ -621,7 +613,7 @@ static void pen_read(void) {
 static int dual_event(const SDL_Event *e) {
     switch (e->type) {
     case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
-        pen_finger(&e->tfinger);
+        pen_event(&e->tfinger);
         return 1;
     case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
@@ -646,15 +638,32 @@ static void tap_row(int x, int y, int w, int h, int sel) {
     g_tap_rows[g_tap_nrows++] = (SDL_Rect){ x, y, w, h };
 }
 
+static int str_w(const char *s, int scale);
+
+/* Whether the selected row shows its value between < and >. */
+static int tap_spins(void) {
+    switch (app.view) {
+    case VIEW_AUDIOVISUAL: return app.menu_item != AV_LAYOUT && app.menu_item != AV_OVERLAY;
+    case VIEW_EMULATOR:    return app.menu_item != EMU_CUSTOM_CLOCK || app.rtc_mode != 2;
+    case VIEW_USER:        return app.menu_item == USR_LANGUAGE || app.menu_item == USR_FAV_COLOR;
+    default:               return 0;
+    }
+}
+
 /* The button a pending tap stands for, or -1. A tap on another row moves the
    selection there; a tap on the selected one is A, and on the value at its
-   right end LEFT or RIGHT. The footer's two halves are B and A. */
-static int tap_button(void (*step)(int), int modal) {
+   right end LEFT or RIGHT. The footer's two halves are B and A. An editor over
+   the rows has no A there, unless `editor`, the footer's left half, names one
+   after its B. */
+static int tap_button(void (*step)(int), const char *editor) {
     if (!g_tap_pending) return -1;
     g_tap_pending = 0;
     int x = g_tap_x, y = g_tap_y;
+    if (editor) {
+        if (y < FOOTER_Y || x >= VFB_W / 2) return -1;
+        return *editor && x >= 16 + str_w(editor, MN_NRM) / 2 ? JOY_A : JOY_B;
+    }
     if (y >= FOOTER_Y) return x < VFB_W / 2 ? JOY_B : JOY_A;
-    if (modal) return -1;   /* a popup over the rows */
     for (int i = 0; i < g_tap_nrows; i++) {
         const SDL_Rect *r = &g_tap_rows[i];
         if (x < r->x || x >= r->x + r->w || y < r->y || y >= r->y + r->h) continue;
@@ -665,9 +674,7 @@ static int tap_button(void (*step)(int), int modal) {
             return -1;
         }
         int at = (x - r->x) * 100 / r->w;
-        int has_value = app.view == VIEW_AUDIOVISUAL || app.view == VIEW_EMULATOR ||
-                        app.view == VIEW_USER;
-        if (has_value && at >= 55) return at >= 80 ? JOY_RIGHT : JOY_LEFT;
+        if (tap_spins() && at >= 55) return at >= 80 ? JOY_RIGHT : JOY_LEFT;
         return JOY_A;
     }
     return -1;

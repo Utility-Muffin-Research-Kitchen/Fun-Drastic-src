@@ -20,6 +20,9 @@
 // struct (disassembly-verified).
 #define NDS_NATIVE_FF_OFF   0x85a04
 #define NDS_NATIVE_FF_SYNC  0x3b2a9a3
+// The sound ring's read end (audio_sync); the write end is 4 bytes on, the
+// latency 16.
+#define NDS_SOUND_RING_OFF  0x15c7008
 
 // The compositor grants input focus to fullscreen toplevels only.
 #define FUN_FORCE_FULLSCREEN 1

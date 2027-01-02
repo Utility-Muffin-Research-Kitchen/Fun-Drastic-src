@@ -51,6 +51,7 @@ Fixes made here should go back to tenlevels so his own tree carries them too.
 | #15 | Quit when asked to while the menu is open — the menu's own event loop dropped `SDL_QUIT`, so a SIGTERM did nothing until the menu was closed. Not on h700, which reads its pad without SDL's events |
 | #14 | Make the microphone button count as blowing — games want a sound that just clips the microphone, and the recording was too quiet for that, so `shared/microphone/microphone.wav` is now noise written by `tools/gen_microphone_wav.py`; the hook starts it over while the button is held, where DraStic went silent after 3 seconds |
 | #12 | Start DraStic's four helper threads only once the locks they wait on exist (`src/superdrastic/helper_door.h`, from SuperDrastic, MIT) — now and then a helper was quicker than its creator, and the game showed no frame. 64-bit DraStic r2.5.2.2 only, checked by its build id |
+| #17 | Fix what a review of the two-screen hook found — quick taps stay apart (`src/pen.h`), a state saved right before quitting is kept, a start that hangs ends after three restarts while one that works or waits for the card goes on, no pause when fast forward ends (`src/sound_ring.h`, `rgdsplus` only), and taps in the menu go where they point. `FUN_LCD_FILTER` and `FUN_LCD_INTENSITY` are gone: the menu's settings always overwrote them |
 
 ## Licensing
 

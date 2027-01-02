@@ -183,10 +183,8 @@ static int g_pp_scale_pip   = PP_SCALE_PIP;
 #ifdef FUN_DUAL_PANEL
 #define LAYOUT_DUAL     5   // a DS screen on each panel
 #define LAYOUT_COUNT    6
-#define LAYOUT_MENU_ITEMS 7
 #else
 #define LAYOUT_COUNT    5
-#define LAYOUT_MENU_ITEMS 6
 #endif
 #define FF_TEMP_SLOT    9   // save slot used during FF speed change (transparent to user)
 #define CHEAT_TEMP_SLOT 8   // save slot used during cheat hot-apply (transparent to user)
@@ -966,6 +964,8 @@ static void picks_keep(void) {
 #else
 #define layout_count() LAYOUT_COUNT
 #endif
+/* The SCREEN LAYOUT page: the layouts on offer, then SCALING. */
+#define LAYOUT_ROWS (layout_count() + 1)
 
 static int           (*real_SDL_Init)(Uint32) = NULL;
 static SDL_Window*   (*real_SDL_CreateWindow)(const char*,int,int,int,int,Uint32) = NULL;
@@ -2248,15 +2248,12 @@ static void *drastic_system(void) { return (void *)(uintptr_t)OFF_VAR_SYSTEM; }
 static void *drastic_system(void) { return DRASTIC_VAR(OFF_VAR_SYSTEM); }
 #endif
 
+#ifdef NDS_NATIVE_FF_OFF
+#include "sound_ring.h"
+#endif
 #ifdef FUN_DUAL_PANEL
-/* A finger on the DS touch screen. `lifting` is a released pen still held for
-   the reads a game needs to see it (PEN_MIN_READS). */
-static struct {
-    int          down, lifting, reads;
-    SDL_TouchID  dev;
-    SDL_FingerID id;
-    uint32_t     x, y;
-} g_pen;
+#include "pen.h"
+static pen_t g_pen = { .reads = PEN_UP_READS };   /* a finger on the DS touch screen */
 #endif
 
 /* Touch write into the emulator input_struct. Called from both the
@@ -2277,8 +2274,8 @@ static void nds_touch_enforce(void) {
         *(uint32_t *)(in + NDS_IN_TOUCH_Y) = (uint32_t)app.cursor_ny;
 #ifdef FUN_DUAL_PANEL
         if (g_pen.down) {
-            *(uint32_t *)(in + NDS_IN_TOUCH_X) = g_pen.x;
-            *(uint32_t *)(in + NDS_IN_TOUCH_Y) = g_pen.y;
+            *(uint32_t *)(in + NDS_IN_TOUCH_X) = g_pen.now.x;
+            *(uint32_t *)(in + NDS_IN_TOUCH_Y) = g_pen.now.y;
         }
 #endif
         *(uint8_t  *)(in + NDS_IN_TOUCH_ST) = 1;
@@ -2406,8 +2403,14 @@ void ff_apply(void) {
        scratch state, nothing in drastic.cfg. */
     uint8_t *ffs = (uint8_t *)drastic_system();
     if (!ffs) return;
+    volatile uint32_t *on = (volatile uint32_t *)(ffs + NDS_NATIVE_FF_OFF);
     if (app.ff_speed) ffs[NDS_NATIVE_FF_SYNC] = 1;
-    *(volatile uint32_t *)(ffs + NDS_NATIVE_FF_OFF) = app.ff_speed ? 1 : 0;
+    else if (*on) {
+        /* this is the thread that mixes, so nothing else moves the write end */
+        volatile uint32_t *ring = (volatile uint32_t *)(ffs + NDS_SOUND_RING_OFF);
+        ring[1] = sound_ring_cut(ring[0], ring[1], ring[4]);
+    }
+    *on = app.ff_speed ? 1 : 0;
     return;
 #endif
 
@@ -3699,7 +3702,7 @@ static void menu_render_layout(SDL_Renderer *r) {
 
     screen_slot_t pip_preview[2];
     const screen_slot_t *sl;
-    int preview_idx = (app.menu_item < LAYOUT_COUNT) ? app.menu_item : app.layout;
+    int preview_idx = (app.menu_item < layout_count()) ? app.menu_item : app.layout;
     if (preview_idx == 0) {
         get_pip_slots(app.swap_screens, app.pip_corner, app.pixel_perfect, pip_preview);
         sl = pip_preview;
@@ -3738,7 +3741,7 @@ static void menu_render_layout(SDL_Renderer *r) {
         }
     }
 
-    int preview_layout = (app.menu_item < LAYOUT_COUNT) ? app.menu_item : app.layout;
+    int preview_layout = (app.menu_item < layout_count()) ? app.menu_item : app.layout;
     int lw = str_w(layout_names[preview_layout], MN_NRM);
     int label_y = PREV_Y + PREV_H + 12;
     draw_string(r, tr(layout_names[preview_layout]),
@@ -3754,9 +3757,9 @@ static void menu_render_layout(SDL_Renderer *r) {
                     label_y + str_h(MN_NRM) + 10, MN_NRM, COL(DIM));
     }
 
-    const int LX = 16, LW = g_prev_x - LX - 14, LH = fit_row_h(LAYOUT_MENU_ITEMS), LY = g_content_y, LPAD = 14;
+    const int LX = 16, LW = g_prev_x - LX - 14, LH = fit_row_h(LAYOUT_ROWS), LY = g_content_y, LPAD = 14;
 
-    for (int i = 0; i < LAYOUT_MENU_ITEMS; i++) {
+    for (int i = 0; i < LAYOUT_ROWS; i++) {
         int iy  = LY + i * LH;
         int sel = (i == app.menu_item);
 
@@ -3764,10 +3767,10 @@ static void menu_render_layout(SDL_Renderer *r) {
 
         int ty = iy + (LH - str_h(MN_BIG)) / 2;
 
-        if (i == LAYOUT_COUNT) {
+        if (i == layout_count()) {
             SDL_Color tc = sel ? COL(TXT) : COL(DIM);
             draw_string(r, tr("SCALING"), LX + LPAD, ty, MN_BIG, tc);
-            char vbuf[16];
+            char vbuf[32];
             snprintf(vbuf, sizeof(vbuf), "< %s >", app.pixel_perfect ? tr("NATIVE") : tr("ASPECT"));
             SDL_Color vc = sel ? COL(TXT) : COL(ACC);
             int vw = str_w(vbuf, MN_BIG);
@@ -3936,10 +3939,10 @@ static void menu_input_options(int btn) {
 static void menu_input_layout(int btn) {
     switch (btn) {
     case JOY_UP:
-        app.menu_item = (app.menu_item - 1 + LAYOUT_MENU_ITEMS) % LAYOUT_MENU_ITEMS;
+        app.menu_item = (app.menu_item - 1 + LAYOUT_ROWS) % LAYOUT_ROWS;
         break;
     case JOY_DOWN:
-        app.menu_item = (app.menu_item + 1) % LAYOUT_MENU_ITEMS;
+        app.menu_item = (app.menu_item + 1) % LAYOUT_ROWS;
         break;
     case JOY_LEFT:
     case JOY_RIGHT: {
@@ -3947,7 +3950,7 @@ static void menu_input_layout(int btn) {
         if (app.menu_item == 0) {
             app.pip_corner = (app.pip_corner + dir + 4) % 4;
             emu_config_save();
-        } else if (app.menu_item == LAYOUT_COUNT) {
+        } else if (app.menu_item == layout_count()) {
             app.pixel_perfect ^= 1;
             overlay_reload();
             app.pip_deferred_tex = NULL;
@@ -3957,16 +3960,13 @@ static void menu_input_layout(int btn) {
         break;
     }
     case JOY_A:
-        if (app.menu_item == LAYOUT_COUNT) {
+        if (app.menu_item == layout_count()) {
             app.pixel_perfect ^= 1;
             overlay_reload();
             app.pip_deferred_tex = NULL;
             vfb_clear();
             emu_config_save();
         } else {
-#ifdef FUN_DUAL_PANEL
-            if (app.menu_item >= layout_count()) break;
-#endif
             app.layout = app.menu_item;
             overlay_reload();
             emu_config_save();
@@ -4037,6 +4037,9 @@ static void capture_button(void (*render)(SDL_Renderer *), int *btn, int *mod) {
         present_vfb();
         if (!bound) real_SDL_Delay(16);
     }
+#ifdef FUN_DUAL_PANEL
+    g_tap_pending = 0;   /* no button, and not meant for the list */
+#endif
 }
 
 static void bind_shortcut(int sc_idx) {
@@ -4231,6 +4234,9 @@ static void menu_render_overlay(SDL_Renderer *r) {
         if (idx >= total) break;
         int iy = LY + i * LH;
         int sel = (idx == app.menu_item);
+#ifdef FUN_DUAL_PANEL
+        tap_row(LX, iy, LW, LH, sel);
+#endif
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         if (sel) {
             fill_rect(r, LX, iy + 2, LW, LH - 4, C_SEL);
@@ -4375,7 +4381,8 @@ static void menu_render_audiovisual(SDL_Renderer *r) {
         char avbuf[32];
         const char *vstr;
         if (is_sub) {
-            vstr = vals[i];
+            /* a pack's name is its folder's */
+            vstr = (i == AV_LAYOUT || !app.overlay_pack_idx) ? tr(vals[i]) : vals[i];
         } else {
             snprintf(avbuf, sizeof(avbuf), "< %s >", tr(vals[i]));
             vstr = avbuf;
@@ -5054,7 +5061,7 @@ static void menu_open(void) {
     if (app.in_menu) return;
     app.cursor_touch_down = 0;   /* pen up - don't hold a touch through the menu */
 #ifdef FUN_DUAL_PANEL
-    pen_drop();
+    pen_reset(&g_pen);
     nds_touch_enforce();
     g_tap_pending = 0;
     tap_rows_reset();
@@ -5850,7 +5857,7 @@ repoll:
     if (result) evlog_event(event, "main");
 #ifdef FUN_DUAL_PANEL
     if (result && dual_event(event)) goto repoll;
-    if (!result) pen_read();
+    if (!result) pen_frame();
 #endif
 
     if (result && event->type == SDL_JOYBUTTONDOWN)
@@ -6024,8 +6031,8 @@ repoll:
 
 #ifdef FUN_DUAL_PANEL
             {
-                int tap = tap_button(menu_nav_dispatch, g_osk.active ||
-                                     app.emu_clock_editing || app.emu_bday_editing);
+                int tap = tap_button(menu_nav_dispatch, g_osk.active || app.emu_bday_editing ? "" :
+                                     app.emu_clock_editing ? tr("B: CANCEL  A: SAVE") : NULL);
                 if (tap >= 0) menu_nav_dispatch(tap);
             }
 #endif
@@ -6265,24 +6272,53 @@ static char **g_argv = NULL;
 /* Runs DraStic again when a start hangs. Only a start: later on, two seconds
    without a frame also happen when the launcher suspends the sound before it
    puts the device to sleep, and a restart would throw the running game away. */
-#define BOOT_MS 10000
+#define BOOT_MS       10000
+#define BOOT_RESTARTS 3   /* then it quits, back to the launcher */
+static clockid_t g_main_clock;
+
+/* A start that hangs waits on a lock: it sleeps and uses no CPU time. One that
+   is only slow, like a big game on a slow card, works or waits for the card
+   (state D). */
+static int main_thread_busy(void) {
+    static int64_t last = 0;
+    struct timespec t;
+    if (clock_gettime(g_main_clock, &t) != 0) return 0;
+    int64_t us = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+    int worked = us - last >= 1000;
+    last = us;
+    if (worked) return 1;
+    char stat[128] = "";   /* "PID (NAME) STATE ...", of the main thread */
+    int fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, stat, sizeof(stat) - 1);
+    close(fd);
+    const char *name_end = n > 0 ? strrchr(stat, ')') : NULL;
+    return name_end && !strncmp(name_end, ") D", 3);
+}
+
 static void *boot_watchdog(void *arg) {
     (void)arg;
     real_SDL_Delay(500);
     while (1) {
         real_SDL_Delay(1000);
         if (app.quitting) return NULL;
+        int busy = main_thread_busy();
+        uint32_t last = app.last_render_ticks;
+        /* a picture from after BOOT_MS: the start went well, also if the menu
+           or fast forward is on now */
+        if (last && last - app.launch_time > BOOT_MS) return NULL;
         if (app.in_menu || app.ff_restore_pending || app.cheat_restore_pending) continue;
         if (app.ff_speed > 0 || app.plat_busy > 0) continue;
-        uint32_t now  = SDL_GetTicks();
-        uint32_t last = app.last_render_ticks;
-        int hung = (last == 0) ? ((now - app.launch_time) > 2000)
-                               : ((now - last) > 2000);
-        if (!hung && now - app.launch_time > BOOT_MS) return NULL;
-        if (!hung) continue;
-        static int retried = 0;
-        if (!retried) {
-            retried = 1;
+        int hung = SDL_GetTicks() - (last ? last : app.launch_time) > 2000;
+        if (!hung || busy) continue;
+        /* counted in the environment: nothing else survives execv */
+        const char *env = getenv("FUN_BOOT_RESTARTS");
+        int restarts = env ? atoi(env) : 0;
+        if (restarts >= 0 && restarts < BOOT_RESTARTS) {
+            char count[12];
+            snprintf(count, sizeof(count), "%d", restarts + 1);
+            setenv("FUN_BOOT_RESTARTS", count, 1);
+            fprintf(stderr, "[fun] the start hangs: restart %s of %d\n", count, BOOT_RESTARTS);
             /* keep the launcher's LD_PRELOAD if set - a wrong guess here
                relaunches the emulator without the hook */
             const char *cur_preload = getenv("LD_PRELOAD");
@@ -6293,6 +6329,7 @@ static void *boot_watchdog(void *arg) {
             }
             execv(g_argv[0], g_argv);
         }
+        fprintf(stderr, "[fun] the start hangs: giving up\n");
         real_exit(1);
     }
     return NULL;
@@ -6331,6 +6368,8 @@ static int hook_main(int argc, char **argv, char **envp) {
         app.prepare_frames = 30;
         app.launch_time = SDL_GetTicks();
         g_argv = argv;
+        if (pthread_getcpuclockid(pthread_self(), &g_main_clock) != 0)
+            g_main_clock = CLOCK_PROCESS_CPUTIME_ID;
 
         {
             pthread_t wdog;
@@ -6372,6 +6411,9 @@ static void sdl_teardown(void) {
 __attribute__((noreturn)) void exit(int status) {
     hook();
     sdl_teardown();
+    /* DraStic packs and writes a state on a thread of its own, and quits
+       without waiting for it: the state would be lost. */
+    drastic_await_save();
     real_exit(status);
     __builtin_unreachable();
 }
