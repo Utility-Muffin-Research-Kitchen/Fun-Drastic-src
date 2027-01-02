@@ -34,6 +34,7 @@ src/
   dual_panel.h      a DS screen on each panel, and the touchscreen as the pen
                     (FUN_DUAL_PANEL)
   pen.h             how long a tap holds the DS pen down, and up between two
+  sound_ring.h      DraStic's sound queue when fast forward ends
   lcd_*, lcd1x.c, lcd3x.c
                     LCD masks (FUN_LCD_MASK)
   lib/              third-party single-header libs (stb_image, stb_truetype)

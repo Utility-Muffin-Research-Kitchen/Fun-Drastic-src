@@ -6,7 +6,7 @@
 #   make brick           build the Brick hook  (64-bit)       -> build/brick/
 #   make h700            build the H700 hook   (32-bit armhf) -> build/h700/
 #   make rgdsplus        build the RG DS Plus hook (64-bit)   -> build/rgdsplus/
-#   make test            check the LCD masks and the DS pen   (host SDL2)
+#   make test            check the LCD masks, pen and sound   (host SDL2)
 #   make all             build every hook
 #   make pack-<target>   assemble a package                  -> dist/<target>/
 #
@@ -45,6 +45,8 @@ test:
 	./build/test/lcd_grid_test
 	$(CC) -std=c11 -Wall -Wextra tests/pen_test.c -o build/test/pen_test
 	./build/test/pen_test
+	$(CC) -std=c11 -Wall -Wextra tests/sound_ring_test.c -o build/test/sound_ring_test
+	./build/test/sound_ring_test
 
 pack-leaf pack-h700 pack-brick:
 	./pack.sh $(patsubst pack-%,%,$@)

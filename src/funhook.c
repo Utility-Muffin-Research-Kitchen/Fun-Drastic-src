@@ -2250,6 +2250,7 @@ static void *drastic_system(void) { return DRASTIC_VAR(OFF_VAR_SYSTEM); }
 
 #ifdef FUN_DUAL_PANEL
 #include "pen.h"
+#include "sound_ring.h"
 static pen_t g_pen = { .reads = PEN_UP_READS };   /* a finger on the DS touch screen */
 #endif
 
@@ -2400,8 +2401,14 @@ void ff_apply(void) {
        scratch state, nothing in drastic.cfg. */
     uint8_t *ffs = (uint8_t *)drastic_system();
     if (!ffs) return;
+    volatile uint32_t *on = (volatile uint32_t *)(ffs + NDS_NATIVE_FF_OFF);
     if (app.ff_speed) ffs[NDS_NATIVE_FF_SYNC] = 1;
-    *(volatile uint32_t *)(ffs + NDS_NATIVE_FF_OFF) = app.ff_speed ? 1 : 0;
+    else if (*on) {
+        /* this is the thread that mixes, so nothing else moves the write end */
+        volatile uint32_t *ring = (volatile uint32_t *)(ffs + NDS_SOUND_RING_OFF);
+        ring[1] = sound_ring_cut(ring[0], ring[1], ring[4]);
+    }
+    *on = app.ff_speed ? 1 : 0;
     return;
 #endif
 
